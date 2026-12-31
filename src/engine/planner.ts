@@ -39,8 +39,19 @@ export function getUnitPrice(ingredient: Ingredient, store: StoreId): number {
 }
 
 /**
+ * Cantidad de empaques completos necesarios para cubrir totalNeeded en una tienda específica.
+ */
+export function getPackagesNeeded(
+  ingredient: Ingredient,
+  store: StoreId,
+  totalNeeded: number
+): number {
+  const cantidadBase = Math.max(1, ingredient.precios[store].cantidad_base);
+  return Math.max(1, Math.ceil(totalNeeded / cantidadBase));
+}
+
+/**
  * Encuentra la tienda más económica por precio_por_unidad (g, ml o unidad) entre las tiendas activas.
- * Permite comparar de forma justa sin penalizar empaques grandes de Jumbo o Carulla.
  */
 export function getCheapestStore(
   ingredient: Ingredient,
@@ -62,6 +73,55 @@ export function getCheapestStore(
   }
 
   return { store: bestStore, unitPrice: bestUnitPrice, packagePrice: bestPkgPrice };
+}
+
+/**
+ * Encuentra la tienda más económica por costo REAL en caja (empaques completos a comprar)
+ * para cubrir la cantidad necesaria del bloque.
+ */
+export function getCheapestStoreForPackages(
+  ingredient: Ingredient,
+  totalNeeded: number,
+  activeStores: StoreId[]
+): {
+  store: StoreId;
+  packages: number;
+  packagePrice: number;
+  checkoutTotal: number;
+  unitPrice: number;
+} {
+  const stores = activeStores.length > 0 ? activeStores : STORE_LIST;
+  let bestStore: StoreId = stores[0];
+  let bestPackages = getPackagesNeeded(ingredient, bestStore, totalNeeded);
+  let bestPkgPrice = getEffectivePrice(ingredient, bestStore);
+  let bestCheckout = bestPackages * bestPkgPrice;
+  let bestUnitPrice = getUnitPrice(ingredient, bestStore);
+
+  for (const store of stores.slice(1)) {
+    const packages = getPackagesNeeded(ingredient, store, totalNeeded);
+    const pkgPrice = getEffectivePrice(ingredient, store);
+    const checkout = packages * pkgPrice;
+    const unitPrice = getUnitPrice(ingredient, store);
+
+    if (
+      checkout < bestCheckout ||
+      (checkout === bestCheckout && unitPrice < bestUnitPrice)
+    ) {
+      bestStore = store;
+      bestPackages = packages;
+      bestPkgPrice = pkgPrice;
+      bestCheckout = checkout;
+      bestUnitPrice = unitPrice;
+    }
+  }
+
+  return {
+    store: bestStore,
+    packages: bestPackages,
+    packagePrice: bestPkgPrice,
+    checkoutTotal: bestCheckout,
+    unitPrice: bestUnitPrice,
+  };
 }
 
 /**
@@ -139,7 +199,7 @@ export function buildPlanFromSelection(
     }
   }
 
-  // 2. Armar lista de compras usando el costo proporcional exacto (cantidad_necesaria * precio_por_unidad)
+  // 2. Armar lista de compras con el precio REAL de empaques completos a pagar en caja
   const shoppingItems: ShoppingItem[] = [];
   const storeSpendCount: Record<StoreId, number> = { d1: 0, exito: 0, jumbo: 0, carulla: 0 };
   const chosenStoreByIng = new Map<string, { store: StoreId; unitPrice: number }>();
@@ -148,13 +208,19 @@ export function buildPlanFromSelection(
     const ing = ingredientsById[ingId];
     if (!ing) continue;
 
-    const { store: cheapestStore, unitPrice } = getCheapestStore(ing, activeStores);
+    const {
+      store: cheapestStore,
+      packages: paquetes,
+      packagePrice: effectivePkgPrice,
+      checkoutTotal,
+      unitPrice,
+    } = getCheapestStoreForPackages(ing, totalNeeded, activeStores);
+
     chosenStoreByIng.set(ingId, { store: cheapestStore, unitPrice });
     const priceInfo = ing.precios[cheapestStore];
-    const effectivePkgPrice = getEffectivePrice(ing, cheapestStore);
-    const paquetes = Math.max(1, Math.ceil(totalNeeded / Math.max(1, priceInfo.cantidad_base)));
     const enNevera = sobrantesSet.has(ingId);
-    const subtotal = enNevera ? 0 : Math.round(totalNeeded * unitPrice);
+    const subtotal = enNevera ? 0 : Math.round(checkoutTotal);
+    const costoProporcional = enNevera ? 0 : Math.round(totalNeeded * unitPrice);
 
     if (!enNevera) {
       storeSpendCount[cheapestStore] += subtotal;
@@ -175,6 +241,7 @@ export function buildPlanFromSelection(
       precio_por_unidad: unitPrice,
       es_oferta: priceInfo.precio_oferta !== null && priceInfo.precio_oferta > 0,
       subtotal,
+      costo_proporcional: costoProporcional,
       en_nevera: enNevera,
     });
   }
@@ -187,15 +254,16 @@ export function buildPlanFromSelection(
 
   const gastoMercadoEstimado = shoppingItems.reduce((sum, item) => sum + item.subtotal, 0);
 
-  // 3. Comparar el costo proporcional exacto del mismo mercado en cada una de las 4 tiendas
+  // 3. Comparar el costo REAL de comprar todos los empaques completos del bloque en cada una de las 4 tiendas
   const comparativaTiendas: StoreComparison[] = STORE_LIST.map((store) => {
     let totalStore = 0;
     for (const item of shoppingItems) {
       if (item.en_nevera) continue;
       const ing = ingredientsById[item.ingrediente_id];
       if (!ing) continue;
-      const unitPrice = getUnitPrice(ing, store);
-      totalStore += Math.round(item.cantidad_necesaria * unitPrice);
+      const paquetesStore = getPackagesNeeded(ing, store, item.cantidad_necesaria);
+      const pkgPriceStore = getEffectivePrice(ing, store);
+      totalStore += Math.round(paquetesStore * pkgPriceStore);
     }
     return {
       tienda: store,
@@ -343,11 +411,14 @@ function calculateMarginalBasketCost(
     const ing = ingredientsById[ri.ingrediente_id];
     if (!ing) continue;
 
-    const { unitPrice } = getCheapestStore(ing, activeStores);
-    const addedAmount = ri.cantidad_por_persona * personas;
-    // Pequeño bono por reutilizar ingredientes ya presentes en el bloque para mantener la lista compacta
-    const newItemPenalty = (currentNeeded.get(ri.ingrediente_id) ?? 0) === 0 ? 450 : 0;
-    delta += Math.round(addedAmount * unitPrice) + newItemPenalty;
+    const prevAmount = currentNeeded.get(ri.ingrediente_id) ?? 0;
+    const nextAmount = prevAmount + ri.cantidad_por_persona * personas;
+    const prevCheckout =
+      prevAmount > 0
+        ? getCheapestStoreForPackages(ing, prevAmount, activeStores).checkoutTotal
+        : 0;
+    const nextCheckout = getCheapestStoreForPackages(ing, nextAmount, activeStores).checkoutTotal;
+    delta += Math.max(0, Math.round(nextCheckout - prevCheckout));
   }
   return delta;
 }

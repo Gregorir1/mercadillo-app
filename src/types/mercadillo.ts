@@ -128,8 +128,10 @@ export interface ShoppingItem {
   precio_regular_paquete: number;
   precio_por_unidad: number;
   es_oferta: boolean;
-  /** Costo proporcional exacto para las recetas del bloque (cantidad_necesaria * precio_por_unidad) */
+  /** Precio real de compra en caja por los empaques completos necesarios (paquetes_a_comprar * precio_paquete) */
   subtotal: number;
+  /** Costo proporcional usado en las recetas del bloque (cantidad_necesaria * precio_por_unidad) */
+  costo_proporcional: number;
   en_nevera: boolean;
 }
 

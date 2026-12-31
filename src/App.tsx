@@ -263,6 +263,42 @@ export default function App() {
     setState((prev) => ({ ...prev, checkedIds: [] }));
   }, []);
 
+  const handleTogglePantryItem = useCallback(
+    (ingredientId: string) => {
+      let addedToPantry = false;
+      setState((prev) => {
+        const exists = prev.settings.sobrantesNevera.includes(ingredientId);
+        addedToPantry = !exists;
+        const nextSobrantes = exists
+          ? prev.settings.sobrantesNevera.filter((id) => id !== ingredientId)
+          : [...prev.settings.sobrantesNevera, ingredientId];
+        const nextSettings: UserSettings = {
+          ...prev.settings,
+          sobrantesNevera: nextSobrantes,
+        };
+        const updatedPlan = recalculatePlanWithCatalog(
+          prev.plan,
+          nextSettings,
+          catalogState.ingredients
+        );
+        return {
+          ...prev,
+          settings: nextSettings,
+          plan: updatedPlan,
+          checkedIds: exists
+            ? prev.checkedIds
+            : prev.checkedIds.filter((id) => id !== ingredientId),
+        };
+      });
+      showToast(
+        addedToPantry
+          ? 'Descontado del total: ya lo tienes en casa'
+          : 'Agregado de nuevo a tu lista de compras'
+      );
+    },
+    [catalogState.ingredients, showToast]
+  );
+
   const handleOpenMeal = useCallback((meal: PlannedMeal) => {
     setSelectedMealRef({ diaIndex: meal.dia_index, tipo: meal.tipo });
   }, []);
@@ -328,6 +364,7 @@ export default function App() {
             plan={state.plan}
             checkedIds={state.checkedIds}
             onToggleItem={handleToggleShoppingItem}
+            onTogglePantryItem={handleTogglePantryItem}
             onClearChecked={handleClearChecked}
             ultimaActualizacion={catalogState.ultimaActualizacion}
           />

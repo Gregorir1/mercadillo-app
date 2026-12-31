@@ -173,8 +173,8 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
             {/* Regenerate Block CTA */}
             <div className="mt-4 pt-3.5 border-t border-[#141416]/10 flex items-center justify-between gap-3 relative z-10">
               <div className="min-w-0">
-                <p className="text-xs font-medium text-[#141416]/75">
-                  9 comidas · {settings.personas}{' '}
+                <p className="text-xs font-medium text-[#141416]/80 tabular-nums">
+                  9 comidas ({formatCOP(plan.gasto_consumo_estimado)} en platos) · {settings.personas}{' '}
                   {settings.personas === 1 ? 'persona' : 'personas'}
                 </p>
                 {ultimaActualizacion && (

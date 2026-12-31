@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Check, CheckCheck, Sparkles, Tag } from 'lucide-react';
+import { Check, CheckCheck, Home, Plus, Sparkles, Tag } from 'lucide-react';
 import { CATEGORY_ORDER, STORES, STORE_LIST } from '../data/ingredients';
 import { BlockPlan, CategoryId, ShoppingItem, StoreId } from '../types/mercadillo';
 import { formatCOP, formatQuantity, getBlockDayRange } from '../utils/format';
@@ -8,6 +8,7 @@ interface ShoppingScreenProps {
   plan: BlockPlan;
   checkedIds: string[];
   onToggleItem: (ingredientId: string) => void;
+  onTogglePantryItem: (ingredientId: string) => void;
   onClearChecked: () => void;
   ultimaActualizacion: string | null;
 }
@@ -16,6 +17,7 @@ export const ShoppingScreen: React.FC<ShoppingScreenProps> = ({
   plan,
   checkedIds,
   onToggleItem,
+  onTogglePantryItem,
   onClearChecked,
   ultimaActualizacion,
 }) => {
@@ -52,7 +54,8 @@ export const ShoppingScreen: React.FC<ShoppingScreenProps> = ({
             Mi Mercado
           </h1>
           <p className="text-xs sm:text-sm text-[#141416]/60 font-medium mt-0.5">
-            Bloque {plan.bloque_numero} (Días {start} al {end}) · {itemsToBuy.length} productos
+            Bloque {plan.bloque_numero} (Días {start} al {end}) · {itemsToBuy.length}{' '}
+            {itemsToBuy.length === 1 ? 'empaque por comprar' : 'empaques por comprar'}
           </p>
         </div>
 
@@ -67,7 +70,7 @@ export const ShoppingScreen: React.FC<ShoppingScreenProps> = ({
         )}
       </header>
 
-      {/* Top Layout: Store Comparison + Cart Progress */}
+      {/* Top Layout: Store Comparison (Real Full-Package Checkout) + Cart Progress */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
         {/* Store Comparison Card */}
         <section
@@ -77,13 +80,16 @@ export const ShoppingScreen: React.FC<ShoppingScreenProps> = ({
           <div className="flex items-start justify-between gap-3">
             <div>
               <p className="text-xs font-bold text-[#141416]/70">
-                Combinación más económica (costo proporcional)
+                Total real en caja (empaques completos)
               </p>
               <p className="font-display text-2xl sm:text-[28px] font-extrabold tabular-nums mt-0.5">
                 {formatCOP(plan.gasto_mercado_estimado, true)}
               </p>
+              <p className="text-[11px] font-semibold text-[#141416]/70 mt-0.5 tabular-nums">
+                Consumo en los 9 platos: {formatCOP(plan.gasto_consumo_estimado)} · El resto queda en despensa
+              </p>
             </div>
-            <div className="text-right">
+            <div className="text-right shrink-0">
               <span className="inline-flex items-center gap-1 px-3 py-1 rounded-full bg-white/50 text-xs font-bold text-[#141416] tabular-nums">
                 <Sparkles className="w-3.5 h-3.5" />
                 Ahorras {formatCOP(plan.ahorro_estimado)}
@@ -94,7 +100,7 @@ export const ShoppingScreen: React.FC<ShoppingScreenProps> = ({
             </div>
           </div>
 
-          {/* 4-Store Comparison Grid */}
+          {/* 4-Store Full-Package Comparison Grid */}
           <div className="mt-4 grid grid-cols-2 sm:grid-cols-4 gap-2">
             {plan.comparativa_tiendas.map((comp) => {
               const isCheapestSingle = comp.total === minSingleStoreTotal;
@@ -163,7 +169,7 @@ export const ShoppingScreen: React.FC<ShoppingScreenProps> = ({
             <p className="text-xs font-semibold text-[#141416]/70 mt-2">
               {progressPct === 100
                 ? '¡Mercado completo! Todo listo para cocinar tus 3 días.'
-                : 'Toca cada producto para tacharlo mientras mercas.'}
+                : 'Toca un producto para tacharlo o pulsa "Ya tengo" si ya está en tu despensa.'}
             </p>
           </div>
         </section>
@@ -206,6 +212,17 @@ export const ShoppingScreen: React.FC<ShoppingScreenProps> = ({
 
       {/* Grouped Shopping List */}
       <div className="space-y-5">
+        {grouped.length === 0 && (
+          <div className="rounded-[28px] bg-[#F7F7F9] p-6 text-center">
+            <p className="font-display text-base font-bold text-[#141416]">
+              No te falta ningún empaque por comprar
+            </p>
+            <p className="text-xs text-[#141416]/60 mt-1">
+              Ya marcaste todos los ingredientes de este bloque como disponibles en casa.
+            </p>
+          </div>
+        )}
+
         {grouped.map(({ category, items }) => (
           <section key={category} className="space-y-2.5">
             <div className="flex items-baseline justify-between px-1">
@@ -221,17 +238,24 @@ export const ShoppingScreen: React.FC<ShoppingScreenProps> = ({
               {items.map((item: ShoppingItem) => {
                 const isChecked = checkedSet.has(item.ingrediente_id);
                 const storeMeta = STORES[item.tienda_recomendada];
+                const packagePrefix =
+                  item.paquetes_a_comprar > 1
+                    ? `${item.paquetes_a_comprar} × ${item.presentacion}`
+                    : item.presentacion;
+                const regularTotal = item.paquetes_a_comprar * item.precio_regular_paquete;
 
                 return (
-                  <button
+                  <div
                     key={item.ingrediente_id}
-                    type="button"
-                    onClick={() => onToggleItem(item.ingrediente_id)}
-                    className="w-full min-h-[64px] px-3 py-3 rounded-[20px] hover:bg-white/75 transition-colors flex items-center justify-between gap-3 text-left cursor-pointer"
+                    className="min-h-[72px] px-3 py-3 rounded-[20px] hover:bg-white/75 transition-colors flex items-start justify-between gap-3"
                   >
-                    <div className="flex items-center gap-3 min-w-0 flex-1">
+                    <button
+                      type="button"
+                      onClick={() => onToggleItem(item.ingrediente_id)}
+                      className="flex items-start gap-3 min-w-0 flex-1 text-left cursor-pointer"
+                    >
                       <span
-                        className={`w-7 h-7 rounded-full flex items-center justify-center shrink-0 transition-all ${
+                        className={`mt-0.5 w-7 h-7 rounded-full flex items-center justify-center shrink-0 transition-all ${
                           isChecked
                             ? 'bg-[#141416] text-white'
                             : 'bg-white border-2 border-[#141416]/20'
@@ -259,46 +283,75 @@ export const ShoppingScreen: React.FC<ShoppingScreenProps> = ({
                             </span>
                           )}
                         </div>
-                        <p className="text-xs font-semibold text-[#141416]/75 mt-0.5">
-                          Necesitas {formatQuantity(item.cantidad_necesaria, item.unidad_base)}
+                        <p className="text-xs font-semibold text-[#141416]/80 mt-0.5 leading-snug">
+                          {packagePrefix}{' '}
+                          <span className="font-medium text-[#141416]/60">
+                            (necesitas {formatQuantity(item.cantidad_necesaria, item.unidad_base)} para el bloque)
+                          </span>
                         </p>
-                        <p className="text-[11px] text-[#141416]/55 mt-0.5 truncate tabular-nums">
-                          Presentación ref: {item.presentacion} - {formatCOP(item.precio_paquete)} · {item.marca}
+                        <p className="text-[11px] text-[#141416]/55 mt-0.5 truncate">
+                          {item.marca} · {storeMeta.nombreCorto}
                         </p>
                       </div>
-                    </div>
+                    </button>
 
-                    <div className="text-right shrink-0">
-                      <p
-                        className={`text-sm font-extrabold tabular-nums ${
-                          isChecked ? 'line-through text-[#141416]/35' : 'text-[#141416]'
-                        }`}
+                    <div className="flex flex-col items-end gap-1.5 shrink-0">
+                      <div className="text-right tabular-nums">
+                        <p
+                          className={`text-sm font-extrabold ${
+                            isChecked ? 'line-through text-[#141416]/35' : 'text-[#141416]'
+                          }`}
+                        >
+                          {formatCOP(item.subtotal, true)}
+                        </p>
+                        {item.es_oferta && regularTotal > item.subtotal && !isChecked && (
+                          <p className="text-[10px] line-through text-[#141416]/45">
+                            {formatCOP(regularTotal)}
+                          </p>
+                        )}
+                      </div>
+
+                      <button
+                        type="button"
+                        onClick={() => onTogglePantryItem(item.ingrediente_id)}
+                        className="min-h-[30px] px-2.5 rounded-full bg-white hover:bg-[#EEF7F0] border border-[#141416]/10 text-[11px] font-bold text-[#141416]/75 hover:text-emerald-800 inline-flex items-center gap-1 transition-colors cursor-pointer whitespace-nowrap"
+                        title="Marcar que ya tienes este ingrediente en casa"
                       >
-                        {formatCOP(item.subtotal)}
-                      </p>
-                      <p className="text-[11px] font-bold text-[#141416]/60 mt-0.5">
-                        {storeMeta.nombreCorto}
-                      </p>
+                        <Home className="w-3 h-3" />
+                        <span>Ya tengo</span>
+                      </button>
                     </div>
-                  </button>
+                  </div>
                 );
               })}
             </div>
           </section>
         ))}
 
-        {/* Items already in fridge */}
+        {/* Items already in pantry / fridge (excluded from purchase total) */}
         {itemsInFridge.length > 0 && (
-          <section className="rounded-[28px] bg-[#EEF7F0] p-4 sm:p-5">
-            <h3 className="font-display text-sm font-bold text-[#141416]">
-              Ya tienes en la nevera ({itemsInFridge.length})
-            </h3>
-            <p className="text-xs text-[#141416]/65 mt-0.5">
-              Estos ingredientes fueron descontados de tu lista de mercado para este bloque:
-            </p>
-            <p className="text-xs font-semibold text-[#141416] mt-2 leading-relaxed">
-              {itemsInFridge.map((i) => i.nombre).join(' · ')}
-            </p>
+          <section className="rounded-[28px] bg-[#EEF7F0] p-4 sm:p-5 space-y-3">
+            <div>
+              <h3 className="font-display text-sm font-bold text-[#141416]">
+                Ya tienes en despensa ({itemsInFridge.length})
+              </h3>
+              <p className="text-xs text-[#141416]/65 mt-0.5">
+                Estos empaques no se suman al total de compra. Toca cualquiera para devolverlo a la lista:
+              </p>
+            </div>
+            <div className="flex flex-wrap gap-2">
+              {itemsInFridge.map((item) => (
+                <button
+                  key={item.ingrediente_id}
+                  type="button"
+                  onClick={() => onTogglePantryItem(item.ingrediente_id)}
+                  className="min-h-[36px] px-3 rounded-full bg-white hover:bg-[#141416] hover:text-white text-[#141416] text-xs font-bold inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+                >
+                  <span>{item.nombre}</span>
+                  <Plus className="w-3.5 h-3.5 opacity-60" />
+                </button>
+              ))}
+            </div>
           </section>
         )}
       </div>
