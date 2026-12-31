@@ -1,0 +1,372 @@
+import { useCallback, useEffect, useState } from 'react';
+import { FloatingBottomNav } from './components/FloatingBottomNav';
+import { OfflineIndicator } from './components/PWAInstallButton';
+import { RecipeDetailModal } from './components/RecipeDetailModal';
+import {
+  generateSmartBlockPlan,
+  recalculatePlanWithCatalog,
+  swapMealInBlock,
+} from './engine/planner';
+import {
+  fetchDailyExternalPrices,
+  loadCachedExternalPrices,
+  MergedCatalogResult,
+} from './services/dataProvider';
+import { HomeScreen } from './screens/HomeScreen';
+import { RecipesScreen } from './screens/RecipesScreen';
+import { SettingsScreen } from './screens/SettingsScreen';
+import { ShoppingScreen } from './screens/ShoppingScreen';
+import {
+  BlockPlan,
+  Ingredient,
+  MealType,
+  NavTab,
+  PlannedMeal,
+  UserSettings,
+} from './types/mercadillo';
+
+const STORAGE_KEY = 'mercadillo_state_v1';
+
+const DEFAULT_SETTINGS: UserSettings = {
+  nombreUsuario: '',
+  presupuestoSemanal: 117000, // Divide exactamente a $50.000 COP por bloque de 3 días
+  personas: 1,
+  tiendasActivas: ['d1', 'exito', 'jumbo', 'carulla'],
+  preferencias: {
+    sinCerdo: false,
+    vegetariano: false,
+    recetasRapidas: false,
+  },
+  bloqueActual: 1,
+  sobrantesNevera: [],
+};
+
+interface PersistedState {
+  settings: UserSettings;
+  plan: BlockPlan;
+  checkedIds: string[];
+  selectedDayIndex: number;
+}
+
+function loadInitialState(initialCatalog: Ingredient[]): PersistedState {
+  try {
+    const raw = window.localStorage.getItem(STORAGE_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw) as Partial<PersistedState>;
+      if (
+        parsed.settings &&
+        parsed.plan &&
+        Array.isArray(parsed.plan.dias) &&
+        parsed.plan.dias.length === 3
+      ) {
+        const mergedSettings: UserSettings = {
+          ...DEFAULT_SETTINGS,
+          ...parsed.settings,
+          preferencias: {
+            ...DEFAULT_SETTINGS.preferencias,
+            ...(parsed.settings.preferencias ?? {}),
+          },
+        };
+        return {
+          settings: mergedSettings,
+          plan: recalculatePlanWithCatalog(parsed.plan, mergedSettings, initialCatalog),
+          checkedIds: Array.isArray(parsed.checkedIds) ? parsed.checkedIds : [],
+          selectedDayIndex:
+            typeof parsed.selectedDayIndex === 'number' &&
+            parsed.selectedDayIndex >= 0 &&
+            parsed.selectedDayIndex <= 2
+              ? parsed.selectedDayIndex
+              : 0,
+        };
+      }
+    }
+  } catch {
+    // Fallback limpio si localStorage no está disponible o está corrupto
+  }
+
+  return {
+    settings: DEFAULT_SETTINGS,
+    plan: generateSmartBlockPlan(DEFAULT_SETTINGS, 20260101, [], initialCatalog),
+    checkedIds: [],
+    selectedDayIndex: 0,
+  };
+}
+
+export default function App() {
+  const [catalogState, setCatalogState] = useState<MergedCatalogResult>(() =>
+    loadCachedExternalPrices()
+  );
+  const [state, setState] = useState<PersistedState>(() =>
+    loadInitialState(catalogState.ingredients)
+  );
+  const [activeTab, setActiveTab] = useState<NavTab>('inicio');
+  const [selectedMealRef, setSelectedMealRef] = useState<{
+    diaIndex: number;
+    tipo: MealType;
+  } | null>(null);
+  const [isRegenerating, setIsRegenerating] = useState(false);
+  const [toastMessage, setToastMessage] = useState<string | null>(null);
+
+  // Cargar precios actualizados diariamente desde GitHub al abrir la app
+  useEffect(() => {
+    let cancelled = false;
+    fetchDailyExternalPrices()
+      .then((freshCatalog) => {
+        if (cancelled) return;
+        setCatalogState(freshCatalog);
+        setState((prev) => ({
+          ...prev,
+          plan: recalculatePlanWithCatalog(
+            prev.plan,
+            prev.settings,
+            freshCatalog.ingredients
+          ),
+        }));
+      })
+      .catch(() => {
+        // Si no hay conexión, se mantiene automáticamente el respaldo en localStorage o dataset local
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  // Persistir automáticamente configuración, plan y checkboxes en localStorage
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+    } catch {
+      // Ignorar errores de cuota de almacenamiento
+    }
+  }, [state]);
+
+  const showToast = useCallback((message: string) => {
+    setToastMessage(message);
+  }, []);
+
+  useEffect(() => {
+    if (!toastMessage) return;
+    const timer = window.setTimeout(() => setToastMessage(null), 2600);
+    return () => window.clearTimeout(timer);
+  }, [toastMessage]);
+
+  const handleRegenerateBlock = useCallback(() => {
+    setIsRegenerating(true);
+    window.setTimeout(() => {
+      setState((prev) => {
+        const previousIds = prev.plan.dias.flatMap((d) => [
+          d.desayuno.receta.id,
+          d.almuerzo.receta.id,
+          d.cena.receta.id,
+        ]);
+        const nextPlan = generateSmartBlockPlan(
+          prev.settings,
+          Date.now() + Math.floor(Math.random() * 10000),
+          previousIds,
+          catalogState.ingredients
+        );
+        return {
+          ...prev,
+          plan: nextPlan,
+          checkedIds: [],
+        };
+      });
+      setIsRegenerating(false);
+      showToast('Bloque regenerado dentro de tu presupuesto');
+    }, 180);
+  }, [catalogState.ingredients, showToast]);
+
+  const handleUpdateSettings = useCallback(
+    (nextSettings: UserSettings, regenerate = false) => {
+      setState((prev) => {
+        if (!regenerate) {
+          return { ...prev, settings: nextSettings };
+        }
+        const nextPlan = generateSmartBlockPlan(
+          nextSettings,
+          Date.now() + nextSettings.presupuestoSemanal,
+          [],
+          catalogState.ingredients
+        );
+        return {
+          ...prev,
+          settings: nextSettings,
+          plan: nextPlan,
+          checkedIds: [],
+        };
+      });
+    },
+    [catalogState.ingredients]
+  );
+
+  const handleStartNextBlock = useCallback(
+    (leftovers: string[]) => {
+      setState((prev) => {
+        const nextSettings: UserSettings = {
+          ...prev.settings,
+          bloqueActual: prev.settings.bloqueActual + 1,
+          sobrantesNevera: leftovers,
+        };
+        const previousIds = prev.plan.dias.flatMap((d) => [
+          d.desayuno.receta.id,
+          d.almuerzo.receta.id,
+          d.cena.receta.id,
+        ]);
+        const nextPlan = generateSmartBlockPlan(
+          nextSettings,
+          Date.now() + nextSettings.bloqueActual * 97,
+          previousIds,
+          catalogState.ingredients
+        );
+        return {
+          settings: nextSettings,
+          plan: nextPlan,
+          checkedIds: [],
+          selectedDayIndex: 0,
+        };
+      });
+      setActiveTab('inicio');
+      showToast('Nuevo bloque de 3 días listo');
+    },
+    [catalogState.ingredients, showToast]
+  );
+
+  const handleResetAll = useCallback(() => {
+    const freshPlan = generateSmartBlockPlan(
+      DEFAULT_SETTINGS,
+      20260101,
+      [],
+      catalogState.ingredients
+    );
+    setState({
+      settings: DEFAULT_SETTINGS,
+      plan: freshPlan,
+      checkedIds: [],
+      selectedDayIndex: 0,
+    });
+    setActiveTab('inicio');
+    showToast('Plan reiniciado al Bloque 1');
+  }, [catalogState.ingredients, showToast]);
+
+  const handleToggleShoppingItem = useCallback((ingredientId: string) => {
+    setState((prev) => {
+      const exists = prev.checkedIds.includes(ingredientId);
+      const nextChecked = exists
+        ? prev.checkedIds.filter((id) => id !== ingredientId)
+        : [...prev.checkedIds, ingredientId];
+      return { ...prev, checkedIds: nextChecked };
+    });
+  }, []);
+
+  const handleClearChecked = useCallback(() => {
+    setState((prev) => ({ ...prev, checkedIds: [] }));
+  }, []);
+
+  const handleOpenMeal = useCallback((meal: PlannedMeal) => {
+    setSelectedMealRef({ diaIndex: meal.dia_index, tipo: meal.tipo });
+  }, []);
+
+  const handleSwapMeal = useCallback(
+    (diaIndex: number, tipo: MealType) => {
+      setState((prev) => {
+        const updatedPlan = swapMealInBlock(
+          prev.plan,
+          diaIndex,
+          tipo,
+          prev.settings,
+          catalogState.ingredients
+        );
+        return { ...prev, plan: updatedPlan };
+      });
+      showToast('Plato cambiado y mercado actualizado');
+    },
+    [catalogState.ingredients, showToast]
+  );
+
+  const selectedMeal: PlannedMeal | null = selectedMealRef
+    ? state.plan.dias[selectedMealRef.diaIndex]?.[selectedMealRef.tipo] ?? null
+    : null;
+
+  const itemsToBuy = state.plan.lista_compras.filter((i) => !i.en_nevera);
+  const pendingItemsCount = itemsToBuy.filter(
+    (i) => !state.checkedIds.includes(i.ingrediente_id)
+  ).length;
+
+  return (
+    <div className="min-h-screen bg-white text-[#141416]">
+      <OfflineIndicator />
+
+      {/* Responsive Container: Mobile-first PWA + Clean Multi-Column Desktop */}
+      <main className="mx-auto w-full max-w-[1120px] px-4 sm:px-6 lg:px-8 pt-4 sm:pt-6 pb-[100px]">
+        {activeTab === 'inicio' && (
+          <HomeScreen
+            plan={state.plan}
+            settings={state.settings}
+            selectedDayIndex={state.selectedDayIndex}
+            onSelectDayIndex={(idx) =>
+              setState((prev) => ({ ...prev, selectedDayIndex: idx }))
+            }
+            onOpenMeal={handleOpenMeal}
+            onRegenerateBlock={handleRegenerateBlock}
+            onNavigate={setActiveTab}
+            isRegenerating={isRegenerating}
+            ultimaActualizacion={catalogState.ultimaActualizacion}
+          />
+        )}
+
+        {activeTab === 'recetas' && (
+          <RecipesScreen
+            plan={state.plan}
+            onOpenMeal={handleOpenMeal}
+            onRegenerateBlock={handleRegenerateBlock}
+          />
+        )}
+
+        {activeTab === 'compras' && (
+          <ShoppingScreen
+            plan={state.plan}
+            checkedIds={state.checkedIds}
+            onToggleItem={handleToggleShoppingItem}
+            onClearChecked={handleClearChecked}
+            ultimaActualizacion={catalogState.ultimaActualizacion}
+          />
+        )}
+
+        {activeTab === 'ajustes' && (
+          <SettingsScreen
+            settings={state.settings}
+            plan={state.plan}
+            onUpdateSettings={handleUpdateSettings}
+            onStartNextBlock={handleStartNextBlock}
+            onResetAll={handleResetAll}
+          />
+        )}
+      </main>
+
+      {/* Subtle Floating Feedback Toast */}
+      {toastMessage && (
+        <div
+          role="status"
+          className="fixed bottom-24 left-1/2 -translate-x-1/2 z-50 rounded-full bg-[#141416] text-white px-4 py-2.5 text-xs font-semibold shadow-xl whitespace-nowrap"
+        >
+          {toastMessage}
+        </div>
+      )}
+
+      {/* Floating Black Pill Bottom Navigation Bar */}
+      <FloatingBottomNav
+        activeTab={activeTab}
+        onSelectTab={setActiveTab}
+        pendingItemsCount={pendingItemsCount}
+      />
+
+      {/* Step-by-Step Recipe Detail Sheet / Modal */}
+      <RecipeDetailModal
+        meal={selectedMeal}
+        onClose={() => setSelectedMealRef(null)}
+        onSwapMeal={handleSwapMeal}
+      />
+    </div>
+  );
+}

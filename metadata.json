@@ -1,0 +1,6 @@
+{
+  "name": "Mercadillo",
+  "description": "Planifica tu mercado y comidas por bloques de 3 días en Colombia comparando precios entre D1, Éxito, Jumbo y Carulla.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
