@@ -47,6 +47,7 @@ export interface Recipe {
   tipo: MealType;
   tiempo_min: number;
   descripcion: string;
+  imagen: string;
   ilustracion:
     | 'arroz_pollo'
     | 'huevos_arepa'

@@ -287,6 +287,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                 <div className="space-y-3">
                   {/* Real Appetizing Panoramic Photo */}
                   <MealPhoto
+                    key={currentDay.almuerzo.receta.id}
                     recipe={currentDay.almuerzo.receta}
                     priority
                     className="w-full aspect-[4/3] rounded-[20px]"
@@ -336,6 +337,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
               >
                 <div className="space-y-2.5">
                   <MealPhoto
+                    key={currentDay.desayuno.receta.id}
                     recipe={currentDay.desayuno.receta}
                     priority
                     className="w-full aspect-[16/10] rounded-[18px]"
@@ -375,6 +377,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
               >
                 <div className="space-y-2.5">
                   <MealPhoto
+                    key={currentDay.cena.receta.id}
                     recipe={currentDay.cena.receta}
                     priority
                     className="w-full aspect-[16/10] rounded-[18px]"

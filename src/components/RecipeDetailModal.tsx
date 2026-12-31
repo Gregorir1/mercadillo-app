@@ -56,6 +56,7 @@ export const RecipeDetailModal: React.FC<RecipeDetailModalProps> = ({
         {/* Hero Culinary Photograph */}
         <div className="relative h-52 sm:h-60 w-full shrink-0 overflow-hidden bg-[#141416]">
           <MealPhoto
+            key={meal.receta.id}
             recipe={meal.receta}
             priority
             className="w-full h-full rounded-none"

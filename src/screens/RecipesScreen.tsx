@@ -126,6 +126,7 @@ export const RecipesScreen: React.FC<RecipesScreenProps> = ({
                       <div>
                         {/* Appetizing Top Food Photo */}
                         <MealPhoto
+                          key={meal.receta.id}
                           recipe={meal.receta}
                           className="w-full aspect-[16/10] rounded-[20px] mb-3"
                         />

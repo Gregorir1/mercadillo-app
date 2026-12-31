@@ -1,5 +1,5 @@
 import { CATEGORY_ORDER, INGREDIENTS_DATASET, STORE_LIST } from '../data/ingredients';
-import { RECIPES_CATALOG } from '../data/recipes';
+import { RECIPES_BY_ID, RECIPES_CATALOG } from '../data/recipes';
 import {
   BlockPlan,
   Ingredient,
@@ -304,9 +304,13 @@ export function recalculatePlanWithCatalog(
 ): BlockPlan {
   return buildPlanFromSelection(
     {
-      desayunos: currentPlan.dias.map((d) => d.desayuno.receta),
-      almuerzos: currentPlan.dias.map((d) => d.almuerzo.receta),
-      cenas: currentPlan.dias.map((d) => d.cena.receta),
+      desayunos: currentPlan.dias.map(
+        (d) => RECIPES_BY_ID[d.desayuno.receta.id] ?? d.desayuno.receta
+      ),
+      almuerzos: currentPlan.dias.map(
+        (d) => RECIPES_BY_ID[d.almuerzo.receta.id] ?? d.almuerzo.receta
+      ),
+      cenas: currentPlan.dias.map((d) => RECIPES_BY_ID[d.cena.receta.id] ?? d.cena.receta),
     },
     settings,
     currentPlan.id,
