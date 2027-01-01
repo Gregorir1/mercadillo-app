@@ -1,14 +1,35 @@
 import React, { useState } from 'react';
-import { Check, CheckCheck, Home, Plus, Sparkles, Tag } from 'lucide-react';
+import {
+  Check,
+  CheckCheck,
+  Home,
+  Plus,
+  ShoppingBag,
+  Sparkles,
+  Tag,
+  X,
+} from 'lucide-react';
 import { CATEGORY_ORDER, STORES, STORE_LIST } from '../data/ingredients';
-import { BlockPlan, CategoryId, ShoppingItem, StoreId } from '../types/mercadillo';
+import {
+  BlockPlan,
+  CategoryId,
+  CustomExtraState,
+  CustomPreference,
+  ShoppingItem,
+  StoreId,
+} from '../types/mercadillo';
 import { formatCOP, formatQuantity, getBlockDayRange } from '../utils/format';
 
 interface ShoppingScreenProps {
   plan: BlockPlan;
   checkedIds: string[];
+  customExtras: CustomPreference[];
+  extrasState: Record<string, CustomExtraState>;
   onToggleItem: (ingredientId: string) => void;
   onTogglePantryItem: (ingredientId: string) => void;
+  onToggleExtraBought: (prefId: string) => void;
+  onUpdateExtraPrice: (prefId: string, price: number | null) => void;
+  onRemoveExtra: (prefId: string) => void;
   onClearChecked: () => void;
   ultimaActualizacion: string | null;
 }
@@ -16,8 +37,13 @@ interface ShoppingScreenProps {
 export const ShoppingScreen: React.FC<ShoppingScreenProps> = ({
   plan,
   checkedIds,
+  customExtras,
+  extrasState,
   onToggleItem,
   onTogglePantryItem,
+  onToggleExtraBought,
+  onUpdateExtraPrice,
+  onRemoveExtra,
   onClearChecked,
   ultimaActualizacion,
 }) => {
@@ -33,9 +59,22 @@ export const ShoppingScreen: React.FC<ShoppingScreenProps> = ({
       ? itemsToBuy
       : itemsToBuy.filter((i) => i.tienda_recomendada === storeFilter);
 
-  const checkedCount = itemsToBuy.filter((i) => checkedSet.has(i.ingrediente_id)).length;
+  const checkedCatalogCount = itemsToBuy.filter((i) => checkedSet.has(i.ingrediente_id)).length;
+  const checkedExtrasCount = customExtras.filter((e) => extrasState[e.id]?.comprado).length;
+  const totalCheckableCount = itemsToBuy.length + customExtras.length;
+  const checkedCount = checkedCatalogCount + checkedExtrasCount;
   const progressPct =
-    itemsToBuy.length > 0 ? Math.round((checkedCount / itemsToBuy.length) * 100) : 100;
+    totalCheckableCount > 0 ? Math.round((checkedCount / totalCheckableCount) * 100) : 100;
+
+  const extrasManualTotal = customExtras.reduce((sum, extra) => {
+    const p = extrasState[extra.id]?.precioManual;
+    return sum + (p && p > 0 ? p : 0);
+  }, 0);
+  const extrasPendingPriceCount = customExtras.filter(
+    (e) => !(extrasState[e.id]?.precioManual && (extrasState[e.id]?.precioManual ?? 0) > 0)
+  ).length;
+
+  const totalCheckoutWithExtras = plan.gasto_mercado_estimado + extrasManualTotal;
 
   // Agrupar ítems visibles por pasillo / categoría
   const grouped = CATEGORY_ORDER.map((cat) => ({
@@ -56,6 +95,9 @@ export const ShoppingScreen: React.FC<ShoppingScreenProps> = ({
           <p className="text-xs sm:text-sm text-[#141416]/60 font-medium mt-0.5">
             Bloque {plan.bloque_numero} (Días {start} al {end}) · {itemsToBuy.length}{' '}
             {itemsToBuy.length === 1 ? 'empaque por comprar' : 'empaques por comprar'}
+            {customExtras.length > 0
+              ? ` · ${customExtras.length} ${customExtras.length === 1 ? 'extra' : 'extras'}`
+              : ''}
           </p>
         </div>
 
@@ -83,11 +125,19 @@ export const ShoppingScreen: React.FC<ShoppingScreenProps> = ({
                 Total real en caja (empaques completos)
               </p>
               <p className="font-display text-2xl sm:text-[28px] font-extrabold tabular-nums mt-0.5">
-                {formatCOP(plan.gasto_mercado_estimado, true)}
+                {formatCOP(totalCheckoutWithExtras, true)}
               </p>
               <p className="text-[11px] font-semibold text-[#141416]/70 mt-0.5 tabular-nums">
                 Consumo en los 9 platos: {formatCOP(plan.gasto_consumo_estimado)} · El resto queda en despensa
               </p>
+              {extrasManualTotal > 0 && (
+                <p className="text-[11px] font-bold text-[#141416]/85 mt-0.5 tabular-nums">
+                  Incluye {formatCOP(extrasManualTotal)} en extras manuales
+                  {extrasPendingPriceCount > 0
+                    ? ` (${extrasPendingPriceCount} sin precio aún)`
+                    : ''}
+                </p>
+              )}
             </div>
             <div className="text-right shrink-0">
               <span className="inline-flex items-center gap-1 px-3 py-1 rounded-full bg-white/50 text-xs font-bold text-[#141416] tabular-nums">
@@ -151,7 +201,7 @@ export const ShoppingScreen: React.FC<ShoppingScreenProps> = ({
             <div>
               <p className="text-xs font-bold text-[#141416]/70">Progreso de compra</p>
               <h2 className="font-display text-xl font-extrabold mt-0.5 tabular-nums">
-                {checkedCount} de {itemsToBuy.length} listos
+                {checkedCount} de {totalCheckableCount} listos
               </h2>
             </div>
             <div className="w-11 h-11 rounded-full bg-white/65 flex items-center justify-center">
@@ -212,7 +262,7 @@ export const ShoppingScreen: React.FC<ShoppingScreenProps> = ({
 
       {/* Grouped Shopping List */}
       <div className="space-y-5">
-        {grouped.length === 0 && (
+        {grouped.length === 0 && customExtras.length === 0 && (
           <div className="rounded-[28px] bg-[#F7F7F9] p-6 text-center">
             <p className="font-display text-base font-bold text-[#141416]">
               No te falta ningún empaque por comprar
@@ -276,6 +326,12 @@ export const ShoppingScreen: React.FC<ShoppingScreenProps> = ({
                           >
                             {item.nombre}
                           </span>
+                          {item.es_agregado_personalizado && !isChecked && (
+                            <span className="inline-flex items-center gap-0.5 px-2 py-0.5 rounded-full bg-[#B5A6F8]/35 text-[10px] font-extrabold text-[#141416]">
+                              <Sparkles className="w-2.5 h-2.5" />
+                              Agregado por ti
+                            </span>
+                          )}
                           {item.es_oferta && !isChecked && (
                             <span className="inline-flex items-center gap-0.5 text-[11px] font-bold text-emerald-700">
                               <Tag className="w-3 h-3" />
@@ -286,12 +342,36 @@ export const ShoppingScreen: React.FC<ShoppingScreenProps> = ({
                         <p className="text-xs font-semibold text-[#141416]/80 mt-0.5 leading-snug">
                           {packagePrefix}{' '}
                           <span className="font-medium text-[#141416]/60">
-                            (necesitas {formatQuantity(item.cantidad_necesaria, item.unidad_base)} para el bloque)
+                            {item.es_agregado_personalizado
+                              ? '· Incluido desde tus preferencias'
+                              : `(necesitas ${formatQuantity(item.cantidad_necesaria, item.unidad_base)} para el bloque)`}
                           </span>
                         </p>
                         <p className="text-[11px] text-[#141416]/55 mt-0.5 truncate">
                           {item.marca} · {storeMeta.nombreCorto}
                         </p>
+                        {item.es_agregado_personalizado &&
+                          item.precios_tiendas &&
+                          item.precios_tiendas.length > 1 && (
+                            <div className="flex flex-wrap gap-1.5 mt-1.5">
+                              {item.precios_tiendas.map((quote) => {
+                                const isBest = quote.tienda === item.tienda_recomendada;
+                                return (
+                                  <span
+                                    key={quote.tienda}
+                                    className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold tabular-nums ${
+                                      isBest
+                                        ? 'bg-[#141416] text-white'
+                                        : 'bg-white text-[#141416]/70 border border-[#141416]/10'
+                                    }`}
+                                  >
+                                    <span>{STORES[quote.tienda].nombreCorto}</span>
+                                    <span>{formatCOP(quote.precio)}</span>
+                                  </span>
+                                );
+                              })}
+                            </div>
+                          )}
                       </div>
                     </button>
 
@@ -327,6 +407,102 @@ export const ShoppingScreen: React.FC<ShoppingScreenProps> = ({
             </div>
           </section>
         ))}
+
+        {/* Custom Extras not yet in price JSON */}
+        {customExtras.length > 0 && (
+          <section className="space-y-2.5">
+            <div className="flex items-baseline justify-between px-1">
+              <div className="flex items-center gap-2">
+                <ShoppingBag className="w-4 h-4 text-[#141416]" />
+                <h3 className="font-display text-base font-bold text-[#141416]">
+                  Extras por confirmar precio
+                </h3>
+              </div>
+              <span className="text-xs font-semibold text-[#141416]/55 tabular-nums">
+                {customExtras.length} {customExtras.length === 1 ? 'ítem' : 'ítems'}
+              </span>
+            </div>
+
+            <div className="rounded-[28px] bg-[#FFF4DC] p-2.5 divide-y divide-[#141416]/8">
+              {customExtras.map((extra) => {
+                const state = extrasState[extra.id] ?? { precioManual: null, comprado: false };
+                const displayName = extra.nombreExtra || extra.texto;
+
+                return (
+                  <div
+                    key={extra.id}
+                    className="px-3 py-3 rounded-[20px] flex flex-wrap sm:flex-nowrap items-center justify-between gap-3"
+                  >
+                    <button
+                      type="button"
+                      onClick={() => onToggleExtraBought(extra.id)}
+                      className="flex items-center gap-3 min-w-0 flex-1 text-left cursor-pointer"
+                    >
+                      <span
+                        className={`w-7 h-7 rounded-full flex items-center justify-center shrink-0 transition-all ${
+                          state.comprado
+                            ? 'bg-[#141416] text-white'
+                            : 'bg-white border-2 border-[#141416]/20'
+                        }`}
+                        aria-hidden="true"
+                      >
+                        {state.comprado && <Check className="w-4 h-4 stroke-[2.5]" />}
+                      </span>
+
+                      <div className="min-w-0">
+                        <p
+                          className={`text-sm font-bold leading-snug ${
+                            state.comprado
+                              ? 'line-through text-[#141416]/40'
+                              : 'text-[#141416]'
+                          }`}
+                        >
+                          {displayName}
+                        </p>
+                        <p className="text-[11px] text-[#141416]/60 mt-0.5">
+                          Preferencia personalizada · aún no está en el catálogo de precios
+                        </p>
+                      </div>
+                    </button>
+
+                    <div className="flex items-center gap-2 shrink-0 w-full sm:w-auto justify-end">
+                      <div className="relative w-32">
+                        <span className="absolute left-3 top-1/2 -translate-y-1/2 text-xs font-bold text-[#141416]/55">
+                          $
+                        </span>
+                        <input
+                          type="text"
+                          inputMode="numeric"
+                          pattern="[0-9]*"
+                          aria-label={`Precio manual para ${displayName}`}
+                          placeholder="Precio COP"
+                          value={state.precioManual ? String(state.precioManual) : ''}
+                          onChange={(e) => {
+                            const digits = e.target.value.replace(/\D/g, '').slice(0, 7);
+                            onUpdateExtraPrice(
+                              extra.id,
+                              digits ? Number(digits) : null
+                            );
+                          }}
+                          className="w-full min-h-[38px] pl-7 pr-2.5 rounded-full bg-white text-xs font-bold text-[#141416] placeholder:text-[#141416]/40 tabular-nums focus:outline-none focus:ring-2 focus:ring-[#141416]"
+                        />
+                      </div>
+
+                      <button
+                        type="button"
+                        onClick={() => onRemoveExtra(extra.id)}
+                        aria-label={`Quitar ${displayName}`}
+                        className="w-9 h-9 rounded-full bg-white/75 hover:bg-white text-[#141416]/65 hover:text-[#141416] flex items-center justify-center shrink-0 cursor-pointer transition-colors"
+                      >
+                        <X className="w-4 h-4" />
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </section>
+        )}
 
         {/* Items already in pantry / fridge (excluded from purchase total) */}
         {itemsInFridge.length > 0 && (

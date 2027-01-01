@@ -5,6 +5,7 @@ import {
   RefreshCw,
   ShoppingBasket,
   ShoppingCart,
+  Sparkles,
 } from 'lucide-react';
 import { STORES } from '../data/ingredients';
 import { BlockPlan, NavTab, PlannedMeal, UserSettings } from '../types/mercadillo';
@@ -300,6 +301,12 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                       <span className="tabular-nums">
                         {currentDay.almuerzo.receta.tiempo_min} min
                       </span>
+                      {currentDay.almuerzo.coincidencias_preferencia && (
+                        <span className="inline-flex items-center gap-0.5 px-2 py-0.5 rounded-full bg-[#141416] text-white text-[10px] font-bold">
+                          <Sparkles className="w-2.5 h-2.5" />
+                          Priorizado
+                        </span>
+                      )}
                     </div>
 
                     <h3 className="font-display text-[17px] sm:text-[20px] font-bold text-[#141416] leading-[1.16] text-balance">
@@ -344,12 +351,18 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                   />
 
                   <div className="px-0.5">
-                    <div className="flex items-center gap-1.5 text-[11px] font-bold text-[#141416]/75 mb-1">
+                    <div className="flex items-center flex-wrap gap-1.5 text-[11px] font-bold text-[#141416]/75 mb-1">
                       <span>Desayuno</span>
                       <span aria-hidden="true">·</span>
                       <span className="tabular-nums">
                         {currentDay.desayuno.receta.tiempo_min} min
                       </span>
+                      {currentDay.desayuno.coincidencias_preferencia && (
+                        <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-full bg-[#141416] text-white text-[10px] font-bold">
+                          <Sparkles className="w-2.5 h-2.5" />
+                          Tu gusto
+                        </span>
+                      )}
                     </div>
 
                     <h3 className="font-display text-[14px] sm:text-[16px] font-bold text-[#141416] leading-tight line-clamp-2">
@@ -384,12 +397,18 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                   />
 
                   <div className="px-0.5">
-                    <div className="flex items-center gap-1.5 text-[11px] font-bold text-[#141416]/75 mb-1">
+                    <div className="flex items-center flex-wrap gap-1.5 text-[11px] font-bold text-[#141416]/75 mb-1">
                       <span>Cena</span>
                       <span aria-hidden="true">·</span>
                       <span className="tabular-nums">
                         {currentDay.cena.receta.tiempo_min} min
                       </span>
+                      {currentDay.cena.coincidencias_preferencia && (
+                        <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-full bg-[#141416] text-white text-[10px] font-bold">
+                          <Sparkles className="w-2.5 h-2.5" />
+                          Tu gusto
+                        </span>
+                      )}
                     </div>
 
                     <h3 className="font-display text-[14px] sm:text-[16px] font-bold text-[#141416] leading-tight line-clamp-2">

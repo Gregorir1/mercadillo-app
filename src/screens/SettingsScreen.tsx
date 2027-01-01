@@ -16,18 +16,20 @@ import {
 } from 'lucide-react';
 import { INGREDIENTS_DATASET, STORES } from '../data/ingredients';
 import { getSuggestedLeftoverIngredients } from '../engine/planner';
-import { BlockPlan, StoreId, UserSettings } from '../types/mercadillo';
+import { BlockPlan, Ingredient, StoreId, UserSettings } from '../types/mercadillo';
 import {
   calcularPresupuestoBloque,
   evaluateWeeklyBudget,
   formatCOP,
   getBlockDayRange,
 } from '../utils/format';
+import { CustomPreferencesEditor } from '../components/CustomPreferencesEditor';
 import { PWAInstallButton } from '../components/PWAInstallButton';
 
 interface SettingsScreenProps {
   settings: UserSettings;
   plan: BlockPlan;
+  catalog: Ingredient[];
   onUpdateSettings: (next: UserSettings, regenerate?: boolean) => void;
   onStartNextBlock: (leftovers: string[]) => void;
   onResetAll: () => void;
@@ -46,6 +48,7 @@ const SETTINGS_STORE_ORDER: StoreId[] = [
 export const SettingsScreen: React.FC<SettingsScreenProps> = ({
   settings,
   plan,
+  catalog,
   onUpdateSettings,
   onStartNextBlock,
   onResetAll,
@@ -75,7 +78,8 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
   const blockBudget = calcularPresupuestoBloque(previewWeeklyBudget);
   const budgetEval = evaluateWeeklyBudget(previewWeeklyBudget, settings.personas);
   const nextRange = getBlockDayRange(settings.bloqueActual + 1);
-  const suggestedLeftovers = getSuggestedLeftoverIngredients(plan);
+  const activeCatalog = catalog.length > 0 ? catalog : INGREDIENTS_DATASET;
+  const suggestedLeftovers = getSuggestedLeftoverIngredients(plan, activeCatalog);
 
   const toggleStore = (storeId: StoreId) => {
     const exists = settings.tiendasActivas.includes(storeId);
@@ -149,7 +153,7 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
     setShowNextBlockModal(false);
   };
 
-  const leftoversDisplayList = showAllCatalog ? INGREDIENTS_DATASET : suggestedLeftovers;
+  const leftoversDisplayList = showAllCatalog ? activeCatalog : suggestedLeftovers;
 
   return (
     <div className="space-y-5">
@@ -392,36 +396,51 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
             </div>
           </section>
 
-          {/* Quick Preferences */}
-          <section className="rounded-[28px] bg-[#F7F7F9] p-5 space-y-3">
-            <h2 className="font-display text-base font-bold text-[#141416]">
-              Preferencias rápidas
-            </h2>
-            <div className="flex flex-wrap gap-2">
-              {(
-                [
-                  { key: 'sinCerdo', label: 'Sin cerdo' },
-                  { key: 'vegetariano', label: 'Vegetariano' },
-                  { key: 'recetasRapidas', label: 'Recetas rápidas (≤ 25 min)' },
-                ] as const
-              ).map(({ key, label }) => {
-                const active = settings.preferencias[key];
-                return (
-                  <button
-                    key={key}
-                    type="button"
-                    onClick={() => togglePreference(key)}
-                    aria-pressed={active}
-                    className={`min-h-[42px] px-4 rounded-full text-xs font-bold transition-colors cursor-pointer ${
-                      active
-                        ? 'bg-[#FFC764] text-[#141416]'
-                        : 'bg-white text-[#141416]/75 hover:bg-[#EFEFF2]'
-                    }`}
-                  >
-                    {active ? `✓ ${label}` : label}
-                  </button>
-                );
-              })}
+          {/* Quick Preferences + Custom Preferences */}
+          <section className="rounded-[28px] bg-[#F7F7F9] p-5 space-y-4">
+            <div className="space-y-3">
+              <h2 className="font-display text-base font-bold text-[#141416]">
+                Preferencias rápidas
+              </h2>
+              <div className="flex flex-wrap gap-2">
+                {(
+                  [
+                    { key: 'sinCerdo', label: 'Sin cerdo' },
+                    { key: 'vegetariano', label: 'Vegetariano' },
+                    { key: 'recetasRapidas', label: 'Recetas rápidas (≤ 25 min)' },
+                  ] as const
+                ).map(({ key, label }) => {
+                  const active = settings.preferencias[key];
+                  return (
+                    <button
+                      key={key}
+                      type="button"
+                      onClick={() => togglePreference(key)}
+                      aria-pressed={active}
+                      className={`min-h-[42px] px-4 rounded-full text-xs font-bold transition-colors cursor-pointer ${
+                        active
+                          ? 'bg-[#FFC764] text-[#141416]'
+                          : 'bg-white text-[#141416]/75 hover:bg-[#EFEFF2]'
+                      }`}
+                    >
+                      {active ? `✓ ${label}` : label}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className="pt-4 border-t border-[#141416]/8">
+              <CustomPreferencesEditor
+                preferences={settings.preferenciasPersonalizadas ?? []}
+                catalog={activeCatalog}
+                onChange={(nextCustom) =>
+                  onUpdateSettings(
+                    { ...settings, preferenciasPersonalizadas: nextCustom },
+                    true
+                  )
+                }
+              />
             </div>
           </section>
 
@@ -520,7 +539,9 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
                   onClick={() => setShowAllCatalog((v) => !v)}
                   className="text-xs font-bold text-[#141416] underline underline-offset-2 cursor-pointer"
                 >
-                  {showAllCatalog ? 'Ver solo sugeridos' : 'Ver los 35 ingredientes'}
+                  {showAllCatalog
+                    ? 'Ver solo sugeridos'
+                    : `Ver los ${activeCatalog.length} ingredientes`}
                 </button>
               </div>
 

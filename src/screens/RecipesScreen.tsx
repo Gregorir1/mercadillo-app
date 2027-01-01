@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { ChevronRight, Clock, RefreshCw } from 'lucide-react';
+import { ChevronRight, Clock, RefreshCw, Sparkles } from 'lucide-react';
 import { STORES } from '../data/ingredients';
 import { BlockPlan, MealType, PlannedMeal } from '../types/mercadillo';
 import { formatCOP, getBlockDayRange } from '../utils/format';
@@ -133,7 +133,15 @@ export const RecipesScreen: React.FC<RecipesScreenProps> = ({
 
                         <div className="px-1">
                           <div className="flex items-center justify-between gap-2 text-[11px] font-bold text-[#141416]/75 mb-1.5">
-                            <span>{style.label}</span>
+                            <span className="inline-flex items-center gap-1.5">
+                              <span>{style.label}</span>
+                              {meal.coincidencias_preferencia && (
+                                <span className="inline-flex items-center gap-0.5 px-2 py-0.5 rounded-full bg-[#141416] text-white text-[10px] font-bold">
+                                  <Sparkles className="w-2.5 h-2.5" />
+                                  Priorizado
+                                </span>
+                              )}
+                            </span>
                             <span className="inline-flex items-center gap-1 tabular-nums">
                               <Clock className="w-3.5 h-3.5" />
                               {meal.receta.tiempo_min} min

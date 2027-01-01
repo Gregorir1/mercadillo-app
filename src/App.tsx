@@ -20,6 +20,7 @@ import { SettingsScreen } from './screens/SettingsScreen';
 import { ShoppingScreen } from './screens/ShoppingScreen';
 import {
   BlockPlan,
+  CustomExtraState,
   Ingredient,
   MealType,
   NavTab,
@@ -27,6 +28,7 @@ import {
   StoreId,
   UserSettings,
 } from './types/mercadillo';
+import { reconcileCustomPreferencesWithCatalog } from './utils/customPreferences';
 
 const STORAGE_KEY = 'mercadillo_state_v1';
 
@@ -40,6 +42,7 @@ const DEFAULT_SETTINGS: UserSettings = {
     vegetariano: false,
     recetasRapidas: false,
   },
+  preferenciasPersonalizadas: [],
   bloqueActual: 1,
   sobrantesNevera: [],
 };
@@ -49,6 +52,7 @@ interface PersistedState {
   settings: UserSettings;
   plan: BlockPlan;
   checkedIds: string[];
+  extrasState: Record<string, CustomExtraState>;
   selectedDayIndex: number;
 }
 
@@ -78,12 +82,22 @@ function loadInitialState(initialCatalog: Ingredient[]): PersistedState {
             ...DEFAULT_SETTINGS.preferencias,
             ...(parsed.settings.preferencias ?? {}),
           },
+          preferenciasPersonalizadas: Array.isArray(parsed.settings.preferenciasPersonalizadas)
+            ? reconcileCustomPreferencesWithCatalog(
+                parsed.settings.preferenciasPersonalizadas,
+                initialCatalog
+              )
+            : [],
         };
         return {
           onboardingCompletado: parsed.onboardingCompletado === true,
           settings: mergedSettings,
           plan: recalculatePlanWithCatalog(parsed.plan, mergedSettings, initialCatalog),
           checkedIds: Array.isArray(parsed.checkedIds) ? parsed.checkedIds : [],
+          extrasState:
+            parsed.extrasState && typeof parsed.extrasState === 'object'
+              ? parsed.extrasState
+              : {},
           selectedDayIndex:
             typeof parsed.selectedDayIndex === 'number' &&
             parsed.selectedDayIndex >= 0 &&
@@ -102,6 +116,7 @@ function loadInitialState(initialCatalog: Ingredient[]): PersistedState {
     settings: DEFAULT_SETTINGS,
     plan: generateSmartBlockPlan(DEFAULT_SETTINGS, 20260101, [], initialCatalog),
     checkedIds: [],
+    extrasState: {},
     selectedDayIndex: 0,
   };
 }
@@ -128,14 +143,25 @@ export default function App() {
       .then((freshCatalog) => {
         if (cancelled) return;
         setCatalogState(freshCatalog);
-        setState((prev) => ({
-          ...prev,
-          plan: recalculatePlanWithCatalog(
-            prev.plan,
-            prev.settings,
+        setState((prev) => {
+          const reconciledPrefs = reconcileCustomPreferencesWithCatalog(
+            prev.settings.preferenciasPersonalizadas ?? [],
             freshCatalog.ingredients
-          ),
-        }));
+          );
+          const nextSettings: UserSettings = {
+            ...prev.settings,
+            preferenciasPersonalizadas: reconciledPrefs,
+          };
+          return {
+            ...prev,
+            settings: nextSettings,
+            plan: recalculatePlanWithCatalog(
+              prev.plan,
+              nextSettings,
+              freshCatalog.ingredients
+            ),
+          };
+        });
       })
       .catch(() => {
         // Si no hay conexión, se mantiene automáticamente el respaldo en localStorage o dataset local
@@ -238,6 +264,7 @@ export default function App() {
           settings: nextSettings,
           plan: nextPlan,
           checkedIds: [],
+          extrasState: prev.extrasState,
           selectedDayIndex: 0,
         };
       });
@@ -255,6 +282,7 @@ export default function App() {
         tiendasActivas: values.tiendasActivas,
         personas: values.personas,
         presupuestoSemanal: values.presupuestoSemanal,
+        preferenciasPersonalizadas: values.preferenciasPersonalizadas,
         bloqueActual: 1,
         sobrantesNevera: [],
       };
@@ -269,6 +297,7 @@ export default function App() {
         settings: nextSettings,
         plan: firstPlan,
         checkedIds: [],
+        extrasState: {},
         selectedDayIndex: 0,
       });
       setActiveTab('inicio');
@@ -289,6 +318,7 @@ export default function App() {
       settings: DEFAULT_SETTINGS,
       plan: freshPlan,
       checkedIds: [],
+      extrasState: {},
       selectedDayIndex: 0,
     });
     setActiveTab('inicio');
@@ -306,8 +336,59 @@ export default function App() {
   }, []);
 
   const handleClearChecked = useCallback(() => {
-    setState((prev) => ({ ...prev, checkedIds: [] }));
+    setState((prev) => {
+      const resetExtras: Record<string, CustomExtraState> = {};
+      for (const [k, v] of Object.entries(prev.extrasState)) {
+        resetExtras[k] = { ...v, comprado: false };
+      }
+      return { ...prev, checkedIds: [], extrasState: resetExtras };
+    });
   }, []);
+
+  const handleToggleExtraBought = useCallback((prefId: string) => {
+    setState((prev) => {
+      const current = prev.extrasState[prefId] ?? { precioManual: null, comprado: false };
+      return {
+        ...prev,
+        extrasState: {
+          ...prev.extrasState,
+          [prefId]: { ...current, comprado: !current.comprado },
+        },
+      };
+    });
+  }, []);
+
+  const handleUpdateExtraPrice = useCallback((prefId: string, precioManual: number | null) => {
+    setState((prev) => {
+      const current = prev.extrasState[prefId] ?? { precioManual: null, comprado: false };
+      return {
+        ...prev,
+        extrasState: {
+          ...prev.extrasState,
+          [prefId]: { ...current, precioManual },
+        },
+      };
+    });
+  }, []);
+
+  const handleRemoveExtraPreference = useCallback(
+    (prefId: string) => {
+      setState((prev) => {
+        const nextPrefs = (prev.settings.preferenciasPersonalizadas ?? []).filter(
+          (p) => p.id !== prefId
+        );
+        const nextExtras = { ...prev.extrasState };
+        delete nextExtras[prefId];
+        return {
+          ...prev,
+          settings: { ...prev.settings, preferenciasPersonalizadas: nextPrefs },
+          extrasState: nextExtras,
+        };
+      });
+      showToast('Extra eliminado de tu lista');
+    },
+    [showToast]
+  );
 
   const handleTogglePantryItem = useCallback(
     (ingredientId: string) => {
@@ -370,10 +451,16 @@ export default function App() {
     ? state.plan.dias[selectedMealRef.diaIndex]?.[selectedMealRef.tipo] ?? null
     : null;
 
+  const customExtras = (state.settings.preferenciasPersonalizadas ?? []).filter(
+    (p) => p.tipo === 'extra'
+  );
   const itemsToBuy = state.plan.lista_compras.filter((i) => !i.en_nevera);
-  const pendingItemsCount = itemsToBuy.filter(
-    (i) => !state.checkedIds.includes(i.ingrediente_id)
+  const pendingExtrasCount = customExtras.filter(
+    (e) => !state.extrasState[e.id]?.comprado
   ).length;
+  const pendingItemsCount =
+    itemsToBuy.filter((i) => !state.checkedIds.includes(i.ingrediente_id)).length +
+    pendingExtrasCount;
 
   if (!state.onboardingCompletado) {
     return (
@@ -385,7 +472,9 @@ export default function App() {
             tiendasActivas: state.settings.tiendasActivas,
             personas: state.settings.personas,
             presupuestoSemanal: state.settings.presupuestoSemanal,
+            preferenciasPersonalizadas: state.settings.preferenciasPersonalizadas,
           }}
+          catalog={catalogState.ingredients}
           onComplete={handleCompleteOnboarding}
         />
       </>
@@ -426,8 +515,13 @@ export default function App() {
           <ShoppingScreen
             plan={state.plan}
             checkedIds={state.checkedIds}
+            customExtras={customExtras}
+            extrasState={state.extrasState}
             onToggleItem={handleToggleShoppingItem}
             onTogglePantryItem={handleTogglePantryItem}
+            onToggleExtraBought={handleToggleExtraBought}
+            onUpdateExtraPrice={handleUpdateExtraPrice}
+            onRemoveExtra={handleRemoveExtraPreference}
             onClearChecked={handleClearChecked}
             ultimaActualizacion={catalogState.ultimaActualizacion}
           />
@@ -437,6 +531,7 @@ export default function App() {
           <SettingsScreen
             settings={state.settings}
             plan={state.plan}
+            catalog={catalogState.ingredients}
             onUpdateSettings={handleUpdateSettings}
             onStartNextBlock={handleStartNextBlock}
             onResetAll={handleResetAll}

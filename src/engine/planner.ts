@@ -9,8 +9,10 @@ import {
   PlannedMealIngredient,
   Recipe,
   ShoppingItem,
+  ShoppingItemStoreQuote,
   StoreComparison,
   StoreId,
+  StorePrice,
   UserSettings,
 } from '../types/mercadillo';
 import { calcularPresupuestoBloque, getBlockDayRange } from '../utils/format';
@@ -31,10 +33,42 @@ function createEmptyStoreCounter(): Record<StoreId, number> {
 }
 
 /**
+ * Devuelve las tiendas que realmente tienen precio válido para este ingrediente.
+ * Prioriza las tiendas activas del usuario; si ninguna activa lo tiene (ej. un ingrediente
+ * del JSON externo de Carulla/Jumbo/Olímpica/Makro cuando el usuario solo activó D1),
+ * usa las tiendas reales disponibles del JSON para no perderlo ni mostrar $0.
+ */
+export function getAvailableStoresForIngredient(
+  ingredient: Ingredient,
+  preferredStores: StoreId[]
+): StoreId[] {
+  const stores = preferredStores.length > 0 ? preferredStores : STORE_LIST;
+  const fromPreferred = stores.filter((s) => {
+    const p = ingredient.precios[s];
+    return Boolean(p && p.precio_regular > 0);
+  });
+  if (fromPreferred.length > 0) return fromPreferred;
+
+  const fromAny = STORE_LIST.filter((s) => {
+    const p = ingredient.precios[s];
+    return Boolean(p && p.precio_regular > 0);
+  });
+  return fromAny.length > 0 ? fromAny : [stores[0]];
+}
+
+function getStorePriceOrFallback(ingredient: Ingredient, store: StoreId): StorePrice | undefined {
+  const direct = ingredient.precios[store];
+  if (direct && direct.precio_regular > 0) return direct;
+  const fallbackStore = getAvailableStoresForIngredient(ingredient, STORE_LIST)[0];
+  return ingredient.precios[fallbackStore];
+}
+
+/**
  * Precio efectivo (precio_oferta si existe y es > 0, si no precio_regular) de un ingrediente.
  */
 export function getEffectivePrice(ingredient: Ingredient, store: StoreId): number {
-  const p = ingredient.precios[store];
+  const p = getStorePriceOrFallback(ingredient, store);
+  if (!p) return 0;
   if (p.precio_oferta !== null && p.precio_oferta > 0) {
     return p.precio_oferta;
   }
@@ -45,7 +79,8 @@ export function getEffectivePrice(ingredient: Ingredient, store: StoreId): numbe
  * Costo por unidad base (g, ml o unidad) en una tienda específica.
  */
 export function getUnitPrice(ingredient: Ingredient, store: StoreId): number {
-  const p = ingredient.precios[store];
+  const p = getStorePriceOrFallback(ingredient, store);
+  if (!p) return 0;
   return getEffectivePrice(ingredient, store) / Math.max(1, p.cantidad_base);
 }
 
@@ -57,7 +92,8 @@ export function getPackagesNeeded(
   store: StoreId,
   totalNeeded: number
 ): number {
-  const cantidadBase = Math.max(1, ingredient.precios[store].cantidad_base);
+  const p = getStorePriceOrFallback(ingredient, store);
+  const cantidadBase = Math.max(1, p?.cantidad_base ?? 1);
   return Math.max(1, Math.ceil(totalNeeded / cantidadBase));
 }
 
@@ -68,7 +104,7 @@ export function getCheapestStore(
   ingredient: Ingredient,
   activeStores: StoreId[]
 ): { store: StoreId; unitPrice: number; packagePrice: number } {
-  const stores = activeStores.length > 0 ? activeStores : STORE_LIST;
+  const stores = getAvailableStoresForIngredient(ingredient, activeStores);
   let bestStore: StoreId = stores[0];
   let bestUnitPrice = getUnitPrice(ingredient, bestStore);
   let bestPkgPrice = getEffectivePrice(ingredient, bestStore);
@@ -101,7 +137,7 @@ export function getCheapestStoreForPackages(
   checkoutTotal: number;
   unitPrice: number;
 } {
-  const stores = activeStores.length > 0 ? activeStores : STORE_LIST;
+  const stores = getAvailableStoresForIngredient(ingredient, activeStores);
   let bestStore: StoreId = stores[0];
   let bestPackages = getPackagesNeeded(ingredient, bestStore, totalNeeded);
   let bestPkgPrice = getEffectivePrice(ingredient, bestStore);
@@ -135,6 +171,23 @@ export function getCheapestStoreForPackages(
   };
 }
 
+function buildRealStoreQuotes(ingredient: Ingredient): ShoppingItemStoreQuote[] {
+  const quotes: ShoppingItemStoreQuote[] = [];
+  for (const store of STORE_LIST) {
+    const p = ingredient.precios[store];
+    if (!p || p.precio_regular <= 0) continue;
+    const hasOffer = p.precio_oferta !== null && p.precio_oferta > 0;
+    quotes.push({
+      tienda: store,
+      precio: hasOffer ? p.precio_oferta! : p.precio_regular,
+      presentacion: p.presentacion,
+      es_oferta: hasOffer,
+    });
+  }
+  quotes.sort((a, b) => a.precio - b.precio);
+  return quotes;
+}
+
 /**
  * Estima el costo proporcional de preparar una receta para N personas.
  */
@@ -157,17 +210,76 @@ export function estimateRecipeCost(
   return Math.round(total);
 }
 
+function extractCustomPreferenceSets(settings: UserSettings): {
+  prioritizedIds: Set<string>;
+  avoidedIds: Set<string>;
+  avoidPork: boolean;
+  prioritizeRules: Array<{ texto: string; ids: Set<string> }>;
+} {
+  const custom = settings.preferenciasPersonalizadas ?? [];
+  const prioritizedIds = new Set<string>();
+  const avoidedIds = new Set<string>();
+  let avoidPork = settings.preferencias.sinCerdo;
+  const prioritizeRules: Array<{ texto: string; ids: Set<string> }> = [];
+
+  for (const pref of custom) {
+    if (pref.tipo === 'evitar') {
+      if (pref.evitaCerdo) avoidPork = true;
+      for (const id of pref.ingredientesRelacionados) {
+        avoidedIds.add(id);
+      }
+    } else if (pref.tipo === 'priorizar' && pref.ingredientesRelacionados.length > 0) {
+      const ruleSet = new Set(pref.ingredientesRelacionados);
+      prioritizeRules.push({ texto: pref.texto, ids: ruleSet });
+      for (const id of pref.ingredientesRelacionados) {
+        prioritizedIds.add(id);
+      }
+    }
+  }
+
+  return { prioritizedIds, avoidedIds, avoidPork, prioritizeRules };
+}
+
+function getRecipePreferenceMatches(
+  recipe: Recipe,
+  prioritizeRules: Array<{ texto: string; ids: Set<string> }>
+): string[] {
+  if (prioritizeRules.length === 0) return [];
+  const recipeIngIds = new Set(recipe.ingredientes.map((i) => i.ingrediente_id));
+  const matches: string[] = [];
+  for (const rule of prioritizeRules) {
+    for (const id of rule.ids) {
+      if (recipeIngIds.has(id)) {
+        matches.push(rule.texto);
+        break;
+      }
+    }
+  }
+  return matches;
+}
+
 /**
- * Filtra recetas según las preferencias del usuario (con fallback seguro si un filtro deja < 3 opciones).
+ * Filtra recetas según las preferencias rápidas y personalizadas del usuario
+ * (con fallback seguro si un filtro deja < 3 opciones).
  */
 export function getEligibleRecipes(tipo: MealType, settings: UserSettings): Recipe[] {
   const byType = RECIPES_CATALOG.filter((r) => r.tipo === tipo);
+  const { avoidedIds, avoidPork } = extractCustomPreferenceSets(settings);
 
   let filtered = byType.filter((r) => {
     if (settings.preferencias.vegetariano && !r.es_vegetariano) return false;
-    if (settings.preferencias.sinCerdo && r.contiene_cerdo) return false;
+    if (avoidPork && r.contiene_cerdo) return false;
     return true;
   });
+
+  if (avoidedIds.size > 0) {
+    const withoutAvoided = filtered.filter(
+      (r) => !r.ingredientes.some((ing) => avoidedIds.has(ing.ingrediente_id))
+    );
+    if (withoutAvoided.length >= 3) {
+      filtered = withoutAvoided;
+    }
+  }
 
   if (settings.preferencias.recetasRapidas) {
     const quick = filtered.filter((r) => r.tiempo_min <= 25);
@@ -184,8 +296,9 @@ export function getEligibleRecipes(tipo: MealType, settings: UserSettings): Reci
 }
 
 /**
- * Construye la lista de mercado, comparativa entre las 4 tiendas y detalles de las 9 comidas
- * a partir de una selección de 3 desayunos, 3 almuerzos y 3 cenas.
+ * Construye la lista de mercado, comparativa entre las tiendas y detalles de las 9 comidas
+ * a partir de una selección de 3 desayunos, 3 almuerzos y 3 cenas, más los productos
+ * específicos del catálogo (85 ingredientes) pedidos por el usuario que no aparecen en las recetas.
  */
 export function buildPlanFromSelection(
   selection: { desayunos: Recipe[]; almuerzos: Recipe[]; cenas: Recipe[] },
@@ -210,6 +323,27 @@ export function buildPlanFromSelection(
     }
   }
 
+  // 1b. Detectar alimentos específicos del JSON (85 ingredientes) pedidos por el usuario
+  // que NO aparecen en ninguna de las 9 recetas del bloque (ej. salmón, aguacate hass, café molido, fresas)
+  const customCatalogItems = new Map<string, string>();
+  for (const pref of settings.preferenciasPersonalizadas ?? []) {
+    if (pref.tipo !== 'priorizar' || pref.esCategoria) continue;
+    if (!pref.ingredientesRelacionados || pref.ingredientesRelacionados.length === 0) continue;
+
+    // Si alguno de los ingredientes ya está en las recetas del bloque, no duplicar
+    const alreadyInBlockRecipes = pref.ingredientesRelacionados.some((id) =>
+      neededByIngredient.has(id)
+    );
+    if (alreadyInBlockRecipes) continue;
+
+    for (const ingId of pref.ingredientesRelacionados) {
+      if (ingredientsById[ingId] && !customCatalogItems.has(ingId)) {
+        customCatalogItems.set(ingId, pref.texto);
+        break;
+      }
+    }
+  }
+
   // 2. Armar lista de compras con el precio REAL de empaques completos a pagar en caja
   const shoppingItems: ShoppingItem[] = [];
   const storeSpendCount = createEmptyStoreCounter();
@@ -228,7 +362,9 @@ export function buildPlanFromSelection(
     } = getCheapestStoreForPackages(ing, totalNeeded, activeStores);
 
     chosenStoreByIng.set(ingId, { store: cheapestStore, unitPrice });
-    const priceInfo = ing.precios[cheapestStore];
+    const priceInfo = getStorePriceOrFallback(ing, cheapestStore);
+    if (!priceInfo) continue;
+
     const enNevera = sobrantesSet.has(ingId);
     const subtotal = enNevera ? 0 : Math.round(checkoutTotal);
     const costoProporcional = enNevera ? 0 : Math.round(totalNeeded * unitPrice);
@@ -257,6 +393,51 @@ export function buildPlanFromSelection(
     });
   }
 
+  // 2b. Agregar los alimentos del catálogo de 85 ingredientes pedidos por el usuario directo a Mi Mercado
+  for (const [ingId, prefTexto] of customCatalogItems.entries()) {
+    const ing = ingredientsById[ingId];
+    if (!ing) continue;
+
+    // 1 empaque completo al mejor precio real disponible entre tiendas activas (o reales del JSON)
+    const {
+      store: cheapestStore,
+      packagePrice: effectivePkgPrice,
+      unitPrice,
+    } = getCheapestStoreForPackages(ing, 1, activeStores);
+
+    const priceInfo = getStorePriceOrFallback(ing, cheapestStore);
+    if (!priceInfo) continue;
+
+    const enNevera = sobrantesSet.has(ingId);
+    const subtotal = enNevera ? 0 : Math.round(effectivePkgPrice);
+
+    if (!enNevera) {
+      storeSpendCount[cheapestStore] += subtotal;
+    }
+
+    shoppingItems.push({
+      ingrediente_id: ingId,
+      nombre: ing.nombre,
+      categoria: ing.categoria,
+      unidad_base: ing.unidad_base,
+      cantidad_necesaria: priceInfo.cantidad_base,
+      paquetes_a_comprar: 1,
+      presentacion: priceInfo.presentacion,
+      marca: priceInfo.marca,
+      tienda_recomendada: cheapestStore,
+      precio_paquete: effectivePkgPrice,
+      precio_regular_paquete: priceInfo.precio_regular,
+      precio_por_unidad: unitPrice,
+      es_oferta: priceInfo.precio_oferta !== null && priceInfo.precio_oferta > 0,
+      subtotal,
+      costo_proporcional: subtotal,
+      en_nevera: enNevera,
+      es_agregado_personalizado: true,
+      preferencia_origen: prefTexto,
+      precios_tiendas: buildRealStoreQuotes(ing),
+    });
+  }
+
   shoppingItems.sort((a, b) => {
     const catDiff = CATEGORY_ORDER.indexOf(a.categoria) - CATEGORY_ORDER.indexOf(b.categoria);
     if (catDiff !== 0) return catDiff;
@@ -265,16 +446,25 @@ export function buildPlanFromSelection(
 
   const gastoMercadoEstimado = shoppingItems.reduce((sum, item) => sum + item.subtotal, 0);
 
-  // 3. Comparar el costo REAL de comprar todos los empaques completos del bloque en cada una de las 4 tiendas
+  // 3. Comparar el costo REAL de comprar todos los empaques completos del bloque en cada tienda.
+  // Si una tienda no maneja un producto nuevo del JSON externo, se suma el mejor precio real disponible
+  // para mantener una comparación justa sin descuentos ficticios.
   const comparativaTiendas: StoreComparison[] = STORE_LIST.map((store) => {
     let totalStore = 0;
     for (const item of shoppingItems) {
       if (item.en_nevera) continue;
       const ing = ingredientsById[item.ingrediente_id];
       if (!ing) continue;
-      const paquetesStore = getPackagesNeeded(ing, store, item.cantidad_necesaria);
-      const pkgPriceStore = getEffectivePrice(ing, store);
-      totalStore += Math.round(paquetesStore * pkgPriceStore);
+      const directStorePrice = ing.precios[store];
+      if (directStorePrice && directStorePrice.precio_regular > 0) {
+        const paquetesStore = item.es_agregado_personalizado
+          ? 1
+          : getPackagesNeeded(ing, store, item.cantidad_necesaria);
+        const pkgPriceStore = getEffectivePrice(ing, store);
+        totalStore += Math.round(paquetesStore * pkgPriceStore);
+      } else {
+        totalStore += item.subtotal;
+      }
     }
     return {
       tienda: store,
@@ -293,6 +483,7 @@ export function buildPlanFromSelection(
 
   // 4. Construir los 3 días con el detalle de cada una de las 9 comidas
   let gastoConsumoEstimado = 0;
+  const { prioritizeRules } = extractCustomPreferenceSets(settings);
 
   const buildPlannedMeal = (recipe: Recipe, diaIndex: number): PlannedMeal => {
     const mealStoreCount = createEmptyStoreCounter();
@@ -330,6 +521,8 @@ export function buildPlanFromSelection(
       .sort((a, b) => mealStoreCount[b] - mealStoreCount[a])
       .slice(0, 2);
 
+    const coincidencias = getRecipePreferenceMatches(recipe, prioritizeRules);
+
     return {
       dia_index: diaIndex,
       dia_numero: start + diaIndex,
@@ -340,6 +533,7 @@ export function buildPlanFromSelection(
       costo_por_porcion: Math.round(costoTotal / Math.max(1, settings.personas)),
       tiendas_principales: tiendasPrincipales.length > 0 ? tiendasPrincipales : [activeStores[0]],
       ingredientes,
+      coincidencias_preferencia: coincidencias.length > 0 ? coincidencias : undefined,
     };
   };
 
@@ -451,6 +645,7 @@ function buildCohesiveSelection(
   activeStores: StoreId[],
   sobrantesSet: Set<string>,
   prevSet: Set<string>,
+  prioritizedIds: Set<string>,
   rng: () => number,
   randomness: number,
   ingredientsById: Record<string, Ingredient>
@@ -476,8 +671,13 @@ function buildCohesiveSelection(
         ingredientsById
       );
       const noveltyBonus = prevSet.has(r.id) ? 1400 : 0;
+      const priorityMatchCount =
+        prioritizedIds.size > 0
+          ? r.ingredientes.filter((ing) => prioritizedIds.has(ing.ingrediente_id)).length
+          : 0;
+      const priorityDiscount = priorityMatchCount > 0 ? -9500 * Math.min(2, priorityMatchCount) : 0;
       const jitter = rng() * randomness;
-      return { recipe: r, cost: marginal + noveltyBonus + jitter };
+      return { recipe: r, cost: marginal + noveltyBonus + priorityDiscount + jitter };
     });
     scored.sort((a, b) => a.cost - b.cost);
     const chosen = scored[0].recipe;
@@ -499,7 +699,8 @@ function buildCohesiveSelection(
 /**
  * Motor inteligente local de Mercadillo:
  * Explora combinaciones cohesionadas de 9 comidas (3 días sin repetir platos),
- * maximiza el aprovechamiento de ingredientes compartidos y respeta el presupuesto asignado.
+ * maximiza el aprovechamiento de ingredientes compartidos, prioriza preferencias personalizadas
+ * y respeta el presupuesto asignado.
  */
 export function generateSmartBlockPlan(
   settings: UserSettings,
@@ -511,6 +712,7 @@ export function generateSmartBlockPlan(
   const activeStores = settings.tiendasActivas.length > 0 ? settings.tiendasActivas : STORE_LIST;
   const sobrantesSet = new Set(settings.sobrantesNevera);
   const blockBudget = calcularPresupuestoBloque(settings.presupuestoSemanal);
+  const { prioritizedIds } = extractCustomPreferenceSets(settings);
 
   const breakfasts = getEligibleRecipes('desayuno', settings);
   const lunches = getEligibleRecipes('almuerzo', settings);
@@ -532,6 +734,13 @@ export function generateSmartBlockPlan(
     bonus = 0
   ) => {
     const plan = buildPlanFromSelection(selection, settings, undefined, catalog);
+    const allRecipes = [...selection.desayunos, ...selection.almuerzos, ...selection.cenas];
+    const priorityDishesCount =
+      prioritizedIds.size > 0
+        ? allRecipes.filter((r) =>
+            r.ingredientes.some((ing) => prioritizedIds.has(ing.ingrediente_id))
+          ).length
+        : 0;
 
     if (
       !state.lowestCostPlan ||
@@ -543,14 +752,14 @@ export function generateSmartBlockPlan(
     if (plan.gasto_mercado_estimado <= blockBudget) {
       const utilization = plan.gasto_mercado_estimado / blockBudget;
       const utilScore = utilization <= 0.98 ? utilization * 45 : 42;
-      const ids = [...selection.desayunos, ...selection.almuerzos, ...selection.cenas].map(
-        (r) => r.id
-      );
+      const ids = allRecipes.map((r) => r.id);
       const noveltyCount = ids.filter((id) => !prevSet.has(id)).length;
       const noveltyScore = noveltyCount * 4.2;
       const itemsToBuy = plan.lista_compras.filter((i) => !i.en_nevera).length;
       const compactnessScore = Math.max(0, 20 - itemsToBuy) * 1.2;
-      const score = utilScore + noveltyScore + compactnessScore + bonus + rng() * 5;
+      const priorityScore = priorityDishesCount * 32;
+      const score =
+        utilScore + noveltyScore + compactnessScore + priorityScore + bonus + rng() * 5;
 
       if (!state.bestWithinBudget || score > state.bestWithinBudget.score) {
         state.bestWithinBudget = { plan, score };
@@ -561,7 +770,8 @@ export function generateSmartBlockPlan(
   if (
     settings.bloqueActual === 1 &&
     previousRecipeIds.length === 0 &&
-    !settings.preferencias.vegetariano
+    !settings.preferencias.vegetariano &&
+    prioritizedIds.size === 0
   ) {
     const heroLunch = lunches.find((r) => r.id === 'alm_arroz_pollo_vegetales');
     const heroBreakfast = breakfasts.find((r) => r.id === 'des_huevos_pericos_arepa');
@@ -576,6 +786,7 @@ export function generateSmartBlockPlan(
         activeStores,
         sobrantesSet,
         prevSet,
+        prioritizedIds,
         rng,
         0,
         ingredientsById
@@ -596,6 +807,7 @@ export function generateSmartBlockPlan(
         activeStores,
         sobrantesSet,
         prevSet,
+        prioritizedIds,
         rng,
         0,
         ingredientsById
@@ -617,6 +829,7 @@ export function generateSmartBlockPlan(
       activeStores,
       sobrantesSet,
       prevSet,
+      prioritizedIds,
       rng,
       i < 25 ? 2200 : 5500,
       ingredientsById
@@ -702,8 +915,9 @@ export function getSuggestedLeftoverIngredients(
     .filter((item) => {
       const ing = ingredientsById[item.ingrediente_id];
       if (!ing) return false;
+      const storePrice = getStorePriceOrFallback(ing, item.tienda_recomendada);
       const boughtTotal =
-        item.paquetes_a_comprar * Math.max(1, ing.precios[item.tienda_recomendada].cantidad_base);
+        item.paquetes_a_comprar * Math.max(1, storePrice?.cantidad_base ?? 1);
       const leftoverRatio = (boughtTotal - item.cantidad_necesaria) / Math.max(1, boughtTotal);
       return leftoverRatio >= 0.2 || ing.categoria === 'Despensa' || ing.categoria === 'Granos';
     })

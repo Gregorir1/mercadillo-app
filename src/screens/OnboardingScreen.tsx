@@ -13,8 +13,9 @@ import {
   Wallet,
 } from 'lucide-react';
 import { APP_LOGO_URL } from '../components/BentoIllustrations';
+import { CustomPreferencesEditor } from '../components/CustomPreferencesEditor';
 import { STORES } from '../data/ingredients';
-import { StoreId } from '../types/mercadillo';
+import { CustomPreference, Ingredient, StoreId } from '../types/mercadillo';
 import {
   calcularPresupuestoBloque,
   evaluateWeeklyBudget,
@@ -26,10 +27,12 @@ export interface OnboardingResult {
   tiendasActivas: StoreId[];
   personas: number;
   presupuestoSemanal: number;
+  preferenciasPersonalizadas: CustomPreference[];
 }
 
 interface OnboardingScreenProps {
   initialValues?: Partial<OnboardingResult>;
+  catalog: Ingredient[];
   onComplete: (values: OnboardingResult) => void;
 }
 
@@ -46,6 +49,7 @@ const BUDGET_PRESETS = [90000, 130000, 180000, 250000];
 
 export const OnboardingScreen: React.FC<OnboardingScreenProps> = ({
   initialValues,
+  catalog,
   onComplete,
 }) => {
   const [nombreUsuario, setNombreUsuario] = useState(
@@ -63,6 +67,9 @@ export const OnboardingScreen: React.FC<OnboardingScreenProps> = ({
   const [budgetText, setBudgetText] = useState<string>(
     String(initialValues?.presupuestoSemanal ?? 130000)
   );
+  const [preferenciasPersonalizadas, setPreferenciasPersonalizadas] = useState<
+    CustomPreference[]
+  >(initialValues?.preferenciasPersonalizadas ?? []);
 
   const parsedBudget = Number(budgetText.replace(/\D/g, ''));
   const effectiveBudget =
@@ -107,6 +114,7 @@ export const OnboardingScreen: React.FC<OnboardingScreenProps> = ({
       tiendasActivas: tiendasActivas.length > 0 ? tiendasActivas : ['d1', 'exito'],
       personas,
       presupuestoSemanal: finalBudget,
+      preferenciasPersonalizadas,
     });
   };
 
@@ -369,6 +377,16 @@ export const OnboardingScreen: React.FC<OnboardingScreenProps> = ({
               {formatCOP(blockBudget, true)}
             </span>
           </div>
+        </section>
+
+        {/* Optional Step: Preferencias personalizadas */}
+        <section className="rounded-[28px] bg-[#F7F7F9] p-5">
+          <CustomPreferencesEditor
+            preferences={preferenciasPersonalizadas}
+            catalog={catalog}
+            onChange={setPreferenciasPersonalizadas}
+            compact
+          />
         </section>
 
         {/* Primary CTA */}

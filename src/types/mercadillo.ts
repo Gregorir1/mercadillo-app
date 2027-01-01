@@ -30,7 +30,8 @@ export interface Ingredient {
   unidad_base: UnitBase;
   es_vegetariano: boolean;
   contiene_cerdo: boolean;
-  precios: Record<StoreId, StorePrice>;
+  origen?: 'local' | 'externo';
+  precios: Partial<Record<StoreId, StorePrice>>;
 }
 
 export interface RecipeIngredient {
@@ -67,6 +68,27 @@ export interface Recipe {
   pasos: string[];
 }
 
+export type CustomPreferenceKind = 'priorizar' | 'evitar' | 'extra';
+
+export interface CustomPreference {
+  id: string;
+  texto: string;
+  tipo: CustomPreferenceKind;
+  /** Ingredientes del catálogo que coinciden con esta preferencia */
+  ingredientesRelacionados: string[];
+  /** True cuando coincide con una categoría amplia (ej. "pescados", "verduras") en vez de un producto puntual */
+  esCategoria?: boolean;
+  /** Si la preferencia implica evitar cerdo */
+  evitaCerdo?: boolean;
+  /** Nombre limpio para el ítem extra cuando no existe en el catálogo de precios */
+  nombreExtra?: string;
+}
+
+export interface CustomExtraState {
+  precioManual: number | null;
+  comprado: boolean;
+}
+
 export interface UserPreferences {
   sinCerdo: boolean;
   vegetariano: boolean;
@@ -79,6 +101,7 @@ export interface UserSettings {
   personas: number;
   tiendasActivas: StoreId[];
   preferencias: UserPreferences;
+  preferenciasPersonalizadas: CustomPreference[];
   bloqueActual: number; // 1 = Días 1 al 3, 2 = Días 4 al 6, etc.
   sobrantesNevera: string[]; // ingredient IDs already available at home
 }
@@ -104,6 +127,8 @@ export interface PlannedMeal {
   costo_por_porcion: number;
   tiendas_principales: StoreId[];
   ingredientes: PlannedMealIngredient[];
+  /** Etiquetas de preferencias personalizadas que priorizaron este plato */
+  coincidencias_preferencia?: string[];
 }
 
 export interface PlannedDay {
@@ -112,6 +137,13 @@ export interface PlannedDay {
   desayuno: PlannedMeal;
   almuerzo: PlannedMeal;
   cena: PlannedMeal;
+}
+
+export interface ShoppingItemStoreQuote {
+  tienda: StoreId;
+  precio: number;
+  presentacion: string;
+  es_oferta: boolean;
 }
 
 export interface ShoppingItem {
@@ -133,6 +165,12 @@ export interface ShoppingItem {
   /** Costo proporcional usado en las recetas del bloque (cantidad_necesaria * precio_por_unidad) */
   costo_proporcional: number;
   en_nevera: boolean;
+  /** True si fue agregado directamente desde una preferencia personalizada (no está en las recetas del bloque) */
+  es_agregado_personalizado?: boolean;
+  /** Texto original de la preferencia que agregó este producto */
+  preferencia_origen?: string;
+  /** Cotizaciones reales por tienda disponibles en el catálogo para este producto */
+  precios_tiendas?: ShoppingItemStoreQuote[];
 }
 
 export interface StoreComparison {
