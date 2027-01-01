@@ -6,6 +6,7 @@ import { STORE_LIST } from './data/ingredients';
 import {
   generateSmartBlockPlan,
   recalculatePlanWithCatalog,
+  replaceMealWithRecipe,
   swapMealInBlock,
 } from './engine/planner';
 import {
@@ -431,12 +432,31 @@ export default function App() {
   }, []);
 
   const handleSwapMeal = useCallback(
-    (diaIndex: number, tipo: MealType) => {
+    (diaIndex: number, tipo: MealType, preferredRecipeIds?: string[]) => {
       setState((prev) => {
         const updatedPlan = swapMealInBlock(
           prev.plan,
           diaIndex,
           tipo,
+          prev.settings,
+          catalogState.ingredients,
+          preferredRecipeIds
+        );
+        return { ...prev, plan: updatedPlan };
+      });
+      showToast('Plato cambiado y mercado actualizado');
+    },
+    [catalogState.ingredients, showToast]
+  );
+
+  const handleSelectReplacementMeal = useCallback(
+    (diaIndex: number, tipo: MealType, recipeId: string) => {
+      setState((prev) => {
+        const updatedPlan = replaceMealWithRecipe(
+          prev.plan,
+          diaIndex,
+          tipo,
+          recipeId,
           prev.settings,
           catalogState.ingredients
         );
@@ -559,8 +579,12 @@ export default function App() {
       {/* Step-by-Step Recipe Detail Sheet / Modal */}
       <RecipeDetailModal
         meal={selectedMeal}
+        plan={state.plan}
+        settings={state.settings}
+        catalog={catalogState.ingredients}
         onClose={() => setSelectedMealRef(null)}
         onSwapMeal={handleSwapMeal}
+        onSelectReplacementMeal={handleSelectReplacementMeal}
       />
     </div>
   );

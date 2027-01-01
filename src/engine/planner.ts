@@ -841,16 +841,54 @@ export function generateSmartBlockPlan(
 }
 
 /**
+ * Reemplaza una única comida dentro del bloque actual por una receta específica elegida por el usuario.
+ */
+export function replaceMealWithRecipe(
+  currentPlan: BlockPlan,
+  diaIndex: number,
+  tipo: MealType,
+  recipeId: string,
+  settings: UserSettings,
+  catalog: Ingredient[] = INGREDIENTS_DATASET
+): BlockPlan {
+  const targetRecipe = RECIPES_BY_ID[recipeId];
+  if (!targetRecipe || targetRecipe.tipo !== tipo) return currentPlan;
+
+  const desayunos = currentPlan.dias.map((d) => d.desayuno.receta);
+  const almuerzos = currentPlan.dias.map((d) => d.almuerzo.receta);
+  const cenas = currentPlan.dias.map((d) => d.cena.receta);
+
+  if (tipo === 'desayuno') desayunos[diaIndex] = targetRecipe;
+  if (tipo === 'almuerzo') almuerzos[diaIndex] = targetRecipe;
+  if (tipo === 'cena') cenas[diaIndex] = targetRecipe;
+
+  return buildPlanFromSelection(
+    { desayunos, almuerzos, cenas },
+    settings,
+    currentPlan.id,
+    catalog
+  );
+}
+
+/**
  * Reemplaza una única comida dentro del bloque actual manteniendo el resto del plan.
+ * Si se pasan preferredRecipeIds, elige dentro de esas opciones filtradas por proteína/ingrediente.
  */
 export function swapMealInBlock(
   currentPlan: BlockPlan,
   diaIndex: number,
   tipo: MealType,
   settings: UserSettings,
-  catalog: Ingredient[] = INGREDIENTS_DATASET
+  catalog: Ingredient[] = INGREDIENTS_DATASET,
+  preferredRecipeIds?: string[]
 ): BlockPlan {
-  const pool = getEligibleRecipes(tipo, settings);
+  const currentRecipeId =
+    tipo === 'desayuno'
+      ? currentPlan.dias[diaIndex]?.desayuno.receta.id
+      : tipo === 'almuerzo'
+        ? currentPlan.dias[diaIndex]?.almuerzo.receta.id
+        : currentPlan.dias[diaIndex]?.cena.receta.id;
+
   const usedIds = new Set(
     currentPlan.dias.map((d) =>
       tipo === 'desayuno'
@@ -861,7 +899,18 @@ export function swapMealInBlock(
     )
   );
 
-  const alternatives = pool.filter((r) => !usedIds.has(r.id));
+  let alternatives: Recipe[];
+  if (preferredRecipeIds && preferredRecipeIds.length > 0) {
+    const preferred = preferredRecipeIds
+      .map((id) => RECIPES_BY_ID[id])
+      .filter((r): r is Recipe => Boolean(r && r.tipo === tipo && r.id !== currentRecipeId));
+    const unusedPreferred = preferred.filter((r) => !usedIds.has(r.id));
+    alternatives = unusedPreferred.length > 0 ? unusedPreferred : preferred;
+  } else {
+    const pool = getEligibleRecipes(tipo, settings);
+    alternatives = pool.filter((r) => !usedIds.has(r.id));
+  }
+
   if (alternatives.length === 0) return currentPlan;
 
   const desayunos = currentPlan.dias.map((d) => d.desayuno.receta);

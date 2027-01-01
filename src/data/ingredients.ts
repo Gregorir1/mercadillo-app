@@ -147,6 +147,34 @@ const BASE_INGREDIENTS: BaseIngredient[] = [
     },
   },
   {
+    id: 'lomo_cerdo',
+    nombre: 'Lomo de cerdo',
+    categoria: 'Proteínas',
+    unidad_base: 'g',
+    es_vegetariano: false,
+    contiene_cerdo: true,
+    precios: {
+      d1: { presentacion: '500 g', cantidad_base: 500, precio_regular: 13990, precio_oferta: null, marca: 'Bransa' },
+      exito: { presentacion: '500 g', cantidad_base: 500, precio_regular: 16500, precio_oferta: 14900, marca: 'Marca Éxito' },
+      jumbo: { presentacion: '500 g', cantidad_base: 500, precio_regular: 17900, precio_oferta: null, marca: 'Cencosud' },
+      carulla: { presentacion: '500 g', cantidad_base: 500, precio_regular: 23980, precio_oferta: null, marca: 'Carulla Selección' },
+    },
+  },
+  {
+    id: 'chuleta_cerdo',
+    nombre: 'Chuleta de cerdo',
+    categoria: 'Proteínas',
+    unidad_base: 'g',
+    es_vegetariano: false,
+    contiene_cerdo: true,
+    precios: {
+      d1: { presentacion: '500 g', cantidad_base: 500, precio_regular: 9990, precio_oferta: null, marca: 'Bransa' },
+      exito: { presentacion: '500 g', cantidad_base: 500, precio_regular: 11200, precio_oferta: 9800, marca: 'Frescampo' },
+      jumbo: { presentacion: '500 g', cantidad_base: 500, precio_regular: 15980, precio_oferta: 11186, marca: 'Cencosud' },
+      carulla: { presentacion: '500 g', cantidad_base: 500, precio_regular: 11450, precio_oferta: 9160, marca: 'Frescampo' },
+    },
+  },
+  {
     id: 'tilapia',
     nombre: 'Filete de tilapia',
     categoria: 'Proteínas',
@@ -724,6 +752,14 @@ const REGIONAL_STORE_FALLBACKS: Record<
     olimpica: { presentacion: '200 g (doypack)', cantidad_base: 200, precio_regular: 2690, precio_oferta: 2350, marca: 'Medalla de Oro' },
     makro: { presentacion: '200 g (doypack)', cantidad_base: 200, precio_regular: 2390, precio_oferta: null, marca: 'Aro' },
   },
+  lomo_cerdo: {
+    olimpica: { presentacion: '500 g', cantidad_base: 500, precio_regular: 18500, precio_oferta: null, marca: 'Olímpica' },
+    makro: { presentacion: '500 g', cantidad_base: 500, precio_regular: 15900, precio_oferta: null, marca: 'Aro' },
+  },
+  chuleta_cerdo: {
+    olimpica: { presentacion: '500 g', cantidad_base: 500, precio_regular: 15700, precio_oferta: 10205, marca: 'Olímpica' },
+    makro: { presentacion: '500 g', cantidad_base: 500, precio_regular: 10900, precio_oferta: null, marca: 'Aro' },
+  },
 };
 
 export const INGREDIENTS_DATASET: Ingredient[] = BASE_INGREDIENTS.map((item) => {
@@ -732,8 +768,12 @@ export const INGREDIENTS_DATASET: Ingredient[] = BASE_INGREDIENTS.map((item) => 
     ...item,
     precios: {
       ...item.precios,
-      olimpica: regional.olimpica,
-      makro: regional.makro,
+      ...(regional
+        ? {
+            olimpica: regional.olimpica,
+            makro: regional.makro,
+          }
+        : {}),
     },
   };
 });
