@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { FloatingBottomNav } from './components/FloatingBottomNav';
 import { OfflineIndicator } from './components/PWAInstallButton';
 import { RecipeDetailModal } from './components/RecipeDetailModal';
+import { STORE_LIST } from './data/ingredients';
 import {
   generateSmartBlockPlan,
   recalculatePlanWithCatalog,
@@ -13,6 +14,7 @@ import {
   MergedCatalogResult,
 } from './services/dataProvider';
 import { HomeScreen } from './screens/HomeScreen';
+import { OnboardingResult, OnboardingScreen } from './screens/OnboardingScreen';
 import { RecipesScreen } from './screens/RecipesScreen';
 import { SettingsScreen } from './screens/SettingsScreen';
 import { ShoppingScreen } from './screens/ShoppingScreen';
@@ -22,6 +24,7 @@ import {
   MealType,
   NavTab,
   PlannedMeal,
+  StoreId,
   UserSettings,
 } from './types/mercadillo';
 
@@ -29,9 +32,9 @@ const STORAGE_KEY = 'mercadillo_state_v1';
 
 const DEFAULT_SETTINGS: UserSettings = {
   nombreUsuario: '',
-  presupuestoSemanal: 117000, // Divide exactamente a $50.000 COP por bloque de 3 días
-  personas: 1,
-  tiendasActivas: ['d1', 'exito', 'jumbo', 'carulla'],
+  presupuestoSemanal: 130000,
+  personas: 2,
+  tiendasActivas: ['d1', 'exito', 'olimpica', 'makro', 'jumbo', 'carulla'],
   preferencias: {
     sinCerdo: false,
     vegetariano: false,
@@ -42,6 +45,7 @@ const DEFAULT_SETTINGS: UserSettings = {
 };
 
 interface PersistedState {
+  onboardingCompletado: boolean;
   settings: UserSettings;
   plan: BlockPlan;
   checkedIds: string[];
@@ -59,15 +63,24 @@ function loadInitialState(initialCatalog: Ingredient[]): PersistedState {
         Array.isArray(parsed.plan.dias) &&
         parsed.plan.dias.length === 3
       ) {
+        const validStores = Array.isArray(parsed.settings.tiendasActivas)
+          ? parsed.settings.tiendasActivas.filter((s): s is StoreId =>
+              STORE_LIST.includes(s as StoreId)
+            )
+          : [];
         const mergedSettings: UserSettings = {
           ...DEFAULT_SETTINGS,
           ...parsed.settings,
+          personas: Math.max(1, Math.min(10, Number(parsed.settings.personas) || 2)),
+          tiendasActivas:
+            validStores.length > 0 ? validStores : DEFAULT_SETTINGS.tiendasActivas,
           preferencias: {
             ...DEFAULT_SETTINGS.preferencias,
             ...(parsed.settings.preferencias ?? {}),
           },
         };
         return {
+          onboardingCompletado: parsed.onboardingCompletado === true,
           settings: mergedSettings,
           plan: recalculatePlanWithCatalog(parsed.plan, mergedSettings, initialCatalog),
           checkedIds: Array.isArray(parsed.checkedIds) ? parsed.checkedIds : [],
@@ -85,6 +98,7 @@ function loadInitialState(initialCatalog: Ingredient[]): PersistedState {
   }
 
   return {
+    onboardingCompletado: false,
     settings: DEFAULT_SETTINGS,
     plan: generateSmartBlockPlan(DEFAULT_SETTINGS, 20260101, [], initialCatalog),
     checkedIds: [],
@@ -220,6 +234,7 @@ export default function App() {
           catalogState.ingredients
         );
         return {
+          onboardingCompletado: true,
           settings: nextSettings,
           plan: nextPlan,
           checkedIds: [],
@@ -232,6 +247,36 @@ export default function App() {
     [catalogState.ingredients, showToast]
   );
 
+  const handleCompleteOnboarding = useCallback(
+    (values: OnboardingResult) => {
+      const nextSettings: UserSettings = {
+        ...DEFAULT_SETTINGS,
+        nombreUsuario: values.nombreUsuario,
+        tiendasActivas: values.tiendasActivas,
+        personas: values.personas,
+        presupuestoSemanal: values.presupuestoSemanal,
+        bloqueActual: 1,
+        sobrantesNevera: [],
+      };
+      const firstPlan = generateSmartBlockPlan(
+        nextSettings,
+        Date.now() + values.presupuestoSemanal,
+        [],
+        catalogState.ingredients
+      );
+      setState({
+        onboardingCompletado: true,
+        settings: nextSettings,
+        plan: firstPlan,
+        checkedIds: [],
+        selectedDayIndex: 0,
+      });
+      setActiveTab('inicio');
+      showToast('¡Tu mercado de 3 días está listo!');
+    },
+    [catalogState.ingredients, showToast]
+  );
+
   const handleResetAll = useCallback(() => {
     const freshPlan = generateSmartBlockPlan(
       DEFAULT_SETTINGS,
@@ -240,13 +285,14 @@ export default function App() {
       catalogState.ingredients
     );
     setState({
+      onboardingCompletado: false,
       settings: DEFAULT_SETTINGS,
       plan: freshPlan,
       checkedIds: [],
       selectedDayIndex: 0,
     });
     setActiveTab('inicio');
-    showToast('Plan reiniciado al Bloque 1');
+    showToast('Configuración reiniciada');
   }, [catalogState.ingredients, showToast]);
 
   const handleToggleShoppingItem = useCallback((ingredientId: string) => {
@@ -328,6 +374,23 @@ export default function App() {
   const pendingItemsCount = itemsToBuy.filter(
     (i) => !state.checkedIds.includes(i.ingrediente_id)
   ).length;
+
+  if (!state.onboardingCompletado) {
+    return (
+      <>
+        <OfflineIndicator />
+        <OnboardingScreen
+          initialValues={{
+            nombreUsuario: state.settings.nombreUsuario,
+            tiendasActivas: state.settings.tiendasActivas,
+            personas: state.settings.personas,
+            presupuestoSemanal: state.settings.presupuestoSemanal,
+          }}
+          onComplete={handleCompleteOnboarding}
+        />
+      </>
+    );
+  }
 
   return (
     <div className="min-h-screen bg-white text-[#141416]">

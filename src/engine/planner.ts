@@ -19,6 +19,17 @@ function buildIngredientMap(catalog: Ingredient[]): Record<string, Ingredient> {
   return Object.fromEntries(catalog.map((item) => [item.id, item]));
 }
 
+function createEmptyStoreCounter(): Record<StoreId, number> {
+  return {
+    d1: 0,
+    exito: 0,
+    olimpica: 0,
+    makro: 0,
+    jumbo: 0,
+    carulla: 0,
+  };
+}
+
 /**
  * Precio efectivo (precio_oferta si existe y es > 0, si no precio_regular) de un ingrediente.
  */
@@ -201,7 +212,7 @@ export function buildPlanFromSelection(
 
   // 2. Armar lista de compras con el precio REAL de empaques completos a pagar en caja
   const shoppingItems: ShoppingItem[] = [];
-  const storeSpendCount: Record<StoreId, number> = { d1: 0, exito: 0, jumbo: 0, carulla: 0 };
+  const storeSpendCount = createEmptyStoreCounter();
   const chosenStoreByIng = new Map<string, { store: StoreId; unitPrice: number }>();
 
   for (const [ingId, totalNeeded] of neededByIngredient.entries()) {
@@ -284,7 +295,7 @@ export function buildPlanFromSelection(
   let gastoConsumoEstimado = 0;
 
   const buildPlannedMeal = (recipe: Recipe, diaIndex: number): PlannedMeal => {
-    const mealStoreCount: Record<StoreId, number> = { d1: 0, exito: 0, jumbo: 0, carulla: 0 };
+    const mealStoreCount = createEmptyStoreCounter();
     const ingredientes: PlannedMealIngredient[] = [];
     let costoTotal = 0;
 

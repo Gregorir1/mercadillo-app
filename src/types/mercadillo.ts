@@ -1,4 +1,4 @@
-export type StoreId = 'd1' | 'exito' | 'jumbo' | 'carulla';
+export type StoreId = 'd1' | 'exito' | 'olimpica' | 'makro' | 'jumbo' | 'carulla';
 
 export type UnitBase = 'g' | 'ml' | 'unidad';
 

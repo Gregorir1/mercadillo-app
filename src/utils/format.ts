@@ -33,3 +33,48 @@ export function calcularPresupuestoBloque(presupuestoSemanal: number): number {
   const raw = (presupuestoSemanal * 3) / 7;
   return Math.max(15000, Math.round(raw / 500) * 500);
 }
+
+export type BudgetTier = 'tight' | 'balanced' | 'generous';
+
+export interface BudgetFeedback {
+  tier: BudgetTier;
+  perPersonWeekly: number;
+  label: string;
+  message: string;
+}
+
+export function evaluateWeeklyBudget(
+  presupuestoSemanal: number,
+  personas: number
+): BudgetFeedback {
+  const safePeople = Math.max(1, personas);
+  const perPersonWeekly = Math.round(presupuestoSemanal / safePeople);
+
+  if (perPersonWeekly < 55000) {
+    return {
+      tier: 'tight',
+      perPersonWeekly,
+      label: 'Presupuesto ajustado',
+      message:
+        'Presupuesto muy ajustado: priorizaremos proteínas económicas como huevo, lenteja y pollo, y menús de máximo rendimiento.',
+    };
+  }
+
+  if (perPersonWeekly <= 95000) {
+    return {
+      tier: 'balanced',
+      perPersonWeekly,
+      label: 'Presupuesto equilibrado',
+      message:
+        'Presupuesto ideal: alcanza cómodo para menú completo y variado de 3 días.',
+    };
+  }
+
+  return {
+    tier: 'generous',
+    perPersonWeekly,
+    label: 'Presupuesto holgado',
+    message:
+      'Presupuesto amplio: incluye cortes variados, frutas y opciones premium sin problema.',
+  };
+}

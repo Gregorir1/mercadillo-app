@@ -100,8 +100,8 @@ export const ShoppingScreen: React.FC<ShoppingScreenProps> = ({
             </div>
           </div>
 
-          {/* 4-Store Full-Package Comparison Grid */}
-          <div className="mt-4 grid grid-cols-2 sm:grid-cols-4 gap-2">
+          {/* 6-Store Full-Package Comparison Grid */}
+          <div className="mt-4 grid grid-cols-2 sm:grid-cols-3 gap-2">
             {plan.comparativa_tiendas.map((comp) => {
               const isCheapestSingle = comp.total === minSingleStoreTotal;
               return (

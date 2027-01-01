@@ -1,4 +1,4 @@
-import { CategoryId, Ingredient, StoreId, StoreMeta } from '../types/mercadillo';
+import { CategoryId, Ingredient, StoreId, StoreMeta, StorePrice } from '../types/mercadillo';
 
 export const STORES: Record<StoreId, StoreMeta> = {
   d1: {
@@ -16,6 +16,22 @@ export const STORES: Record<StoreId, StoreMeta> = {
     colorBg: '#FEF3C7',
     colorText: '#92400E',
     colorDot: '#EAB308',
+  },
+  olimpica: {
+    id: 'olimpica',
+    nombre: 'Supertiendas Olímpica',
+    nombreCorto: 'Olímpica',
+    colorBg: '#FFE4E6',
+    colorText: '#9F1239',
+    colorDot: '#E11D48',
+  },
+  makro: {
+    id: 'makro',
+    nombre: 'Makro',
+    nombreCorto: 'Makro',
+    colorBg: '#DBEAFE',
+    colorText: '#1E40AF',
+    colorDot: '#2563EB',
   },
   jumbo: {
     id: 'jumbo',
@@ -35,7 +51,7 @@ export const STORES: Record<StoreId, StoreMeta> = {
   },
 };
 
-export const STORE_LIST: StoreId[] = ['d1', 'exito', 'jumbo', 'carulla'];
+export const STORE_LIST: StoreId[] = ['d1', 'exito', 'olimpica', 'makro', 'jumbo', 'carulla'];
 
 export const CATEGORY_ORDER: CategoryId[] = [
   'Proteínas',
@@ -47,11 +63,18 @@ export const CATEGORY_ORDER: CategoryId[] = [
   'Despensa',
 ];
 
+type CoreStoreId = 'd1' | 'exito' | 'jumbo' | 'carulla';
+
+interface BaseIngredient extends Omit<Ingredient, 'precios'> {
+  precios: Record<CoreStoreId, StorePrice>;
+}
+
 /**
  * Canasta básica colombiana normalizada (35 ingredientes).
- * Precios referenciales en COP para D1, Éxito, Jumbo y Carulla.
+ * Precios referenciales de respaldo en COP para D1, Éxito, Olímpica, Makro, Jumbo y Carulla
+ * (se actualizan automáticamente con el JSON diario externo cuando está disponible).
  */
-export const INGREDIENTS_DATASET: Ingredient[] = [
+const BASE_INGREDIENTS: BaseIngredient[] = [
   // ==================== PROTEÍNAS ====================
   {
     id: 'huevos_aa',
@@ -556,6 +579,164 @@ export const INGREDIENTS_DATASET: Ingredient[] = [
     },
   },
 ];
+
+const REGIONAL_STORE_FALLBACKS: Record<
+  string,
+  { olimpica: StorePrice; makro: StorePrice }
+> = {
+  huevos_aa: {
+    olimpica: { presentacion: '12 unidades', cantidad_base: 12, precio_regular: 7600, precio_oferta: 6990, marca: 'Medalla de Oro' },
+    makro: { presentacion: '12 unidades', cantidad_base: 12, precio_regular: 7150, precio_oferta: 6690, marca: 'Aro' },
+  },
+  pechuga_pollo: {
+    olimpica: { presentacion: '500 g', cantidad_base: 500, precio_regular: 10200, precio_oferta: 9390, marca: 'Olímpica' },
+    makro: { presentacion: '500 g', cantidad_base: 500, precio_regular: 9850, precio_oferta: null, marca: 'Makro' },
+  },
+  carne_molida: {
+    olimpica: { presentacion: '500 g', cantidad_base: 500, precio_regular: 12300, precio_oferta: 11390, marca: 'Olímpica' },
+    makro: { presentacion: '500 g', cantidad_base: 500, precio_regular: 11890, precio_oferta: null, marca: 'Makro' },
+  },
+  atun_lata: {
+    olimpica: { presentacion: '160 g (1 lata)', cantidad_base: 160, precio_regular: 5490, precio_oferta: 4690, marca: 'Medalla de Oro' },
+    makro: { presentacion: '160 g (1 lata)', cantidad_base: 160, precio_regular: 4890, precio_oferta: 4390, marca: 'Aro' },
+  },
+  jamon: {
+    olimpica: { presentacion: '200 g', cantidad_base: 200, precio_regular: 5650, precio_oferta: 5090, marca: 'Zenú' },
+    makro: { presentacion: '200 g', cantidad_base: 200, precio_regular: 5290, precio_oferta: null, marca: 'Aro' },
+  },
+  tilapia: {
+    olimpica: { presentacion: '400 g', cantidad_base: 400, precio_regular: 11200, precio_oferta: 10190, marca: 'Olímpica' },
+    makro: { presentacion: '400 g', cantidad_base: 400, precio_regular: 10490, precio_oferta: 9790, marca: 'Aro' },
+  },
+  arroz_blanco: {
+    olimpica: { presentacion: '500 g', cantidad_base: 500, precio_regular: 2450, precio_oferta: 2150, marca: 'Medalla de Oro' },
+    makro: { presentacion: '500 g', cantidad_base: 500, precio_regular: 2250, precio_oferta: null, marca: 'Aro' },
+  },
+  pasta: {
+    olimpica: { presentacion: '250 g', cantidad_base: 250, precio_regular: 1990, precio_oferta: 1750, marca: 'Medalla de Oro' },
+    makro: { presentacion: '250 g', cantidad_base: 250, precio_regular: 1790, precio_oferta: null, marca: 'Aro' },
+  },
+  papa: {
+    olimpica: { presentacion: '1000 g (1 kg)', cantidad_base: 1000, precio_regular: 3290, precio_oferta: 2890, marca: 'Fruver Olímpica' },
+    makro: { presentacion: '1000 g (1 kg)', cantidad_base: 1000, precio_regular: 3150, precio_oferta: null, marca: 'Fruver Makro' },
+  },
+  platano_maduro: {
+    olimpica: { presentacion: '2 unidades', cantidad_base: 2, precio_regular: 3350, precio_oferta: 2890, marca: 'Fruver Olímpica' },
+    makro: { presentacion: '2 unidades', cantidad_base: 2, precio_regular: 3290, precio_oferta: null, marca: 'Fruver Makro' },
+  },
+  arepa: {
+    olimpica: { presentacion: '5 unidades', cantidad_base: 5, precio_regular: 3150, precio_oferta: 2790, marca: 'Medalla de Oro' },
+    makro: { presentacion: '5 unidades', cantidad_base: 5, precio_regular: 2890, precio_oferta: null, marca: 'Aro' },
+  },
+  pan_tajado: {
+    olimpica: { presentacion: '14 tajadas', cantidad_base: 14, precio_regular: 4690, precio_oferta: 4190, marca: 'Olímpica' },
+    makro: { presentacion: '14 tajadas', cantidad_base: 14, precio_regular: 4290, precio_oferta: null, marca: 'Aro' },
+  },
+  avena: {
+    olimpica: { presentacion: '400 g', cantidad_base: 400, precio_regular: 3590, precio_oferta: 3090, marca: 'Medalla de Oro' },
+    makro: { presentacion: '400 g', cantidad_base: 400, precio_regular: 3150, precio_oferta: null, marca: 'Aro' },
+  },
+  frijoles: {
+    olimpica: { presentacion: '500 g', cantidad_base: 500, precio_regular: 4890, precio_oferta: 4390, marca: 'Medalla de Oro' },
+    makro: { presentacion: '500 g', cantidad_base: 500, precio_regular: 4590, precio_oferta: null, marca: 'Aro' },
+  },
+  lentejas: {
+    olimpica: { presentacion: '500 g', cantidad_base: 500, precio_regular: 3890, precio_oferta: 3390, marca: 'Medalla de Oro' },
+    makro: { presentacion: '500 g', cantidad_base: 500, precio_regular: 3550, precio_oferta: null, marca: 'Aro' },
+  },
+  arveja: {
+    olimpica: { presentacion: '300 g (lata)', cantidad_base: 300, precio_regular: 2990, precio_oferta: 2590, marca: 'Medalla de Oro' },
+    makro: { presentacion: '300 g (lata)', cantidad_base: 300, precio_regular: 2690, precio_oferta: null, marca: 'Aro' },
+  },
+  tomate_chonto: {
+    olimpica: { presentacion: '500 g', cantidad_base: 500, precio_regular: 2690, precio_oferta: 2250, marca: 'Fruver Olímpica' },
+    makro: { presentacion: '500 g', cantidad_base: 500, precio_regular: 2650, precio_oferta: null, marca: 'Fruver Makro' },
+  },
+  cebolla_larga: {
+    olimpica: { presentacion: '250 g (atado)', cantidad_base: 250, precio_regular: 1650, precio_oferta: 1390, marca: 'Fruver Olímpica' },
+    makro: { presentacion: '250 g (atado)', cantidad_base: 250, precio_regular: 1620, precio_oferta: null, marca: 'Fruver Makro' },
+  },
+  cebolla_cabezona: {
+    olimpica: { presentacion: '500 g', cantidad_base: 500, precio_regular: 2150, precio_oferta: 1850, marca: 'Fruver Olímpica' },
+    makro: { presentacion: '500 g', cantidad_base: 500, precio_regular: 2050, precio_oferta: null, marca: 'Fruver Makro' },
+  },
+  zanahoria: {
+    olimpica: { presentacion: '500 g', cantidad_base: 500, precio_regular: 1990, precio_oferta: 1690, marca: 'Fruver Olímpica' },
+    makro: { presentacion: '500 g', cantidad_base: 500, precio_regular: 1920, precio_oferta: null, marca: 'Fruver Makro' },
+  },
+  ajo: {
+    olimpica: { presentacion: '10 dientes (1 cabeza)', cantidad_base: 10, precio_regular: 1890, precio_oferta: null, marca: 'Fruver Olímpica' },
+    makro: { presentacion: '10 dientes (1 cabeza)', cantidad_base: 10, precio_regular: 1790, precio_oferta: null, marca: 'Fruver Makro' },
+  },
+  pimenton: {
+    olimpica: { presentacion: '250 g (1 und)', cantidad_base: 250, precio_regular: 2290, precio_oferta: 1890, marca: 'Fruver Olímpica' },
+    makro: { presentacion: '250 g (1 und)', cantidad_base: 250, precio_regular: 2250, precio_oferta: null, marca: 'Fruver Makro' },
+  },
+  cilantro: {
+    olimpica: { presentacion: '60 g (atado)', cantidad_base: 60, precio_regular: 1250, precio_oferta: 950, marca: 'Fruver Olímpica' },
+    makro: { presentacion: '60 g (atado)', cantidad_base: 60, precio_regular: 1220, precio_oferta: null, marca: 'Fruver Makro' },
+  },
+  lechuga: {
+    olimpica: { presentacion: '300 g (1 und)', cantidad_base: 300, precio_regular: 2390, precio_oferta: 1990, marca: 'Fruver Olímpica' },
+    makro: { presentacion: '300 g (1 und)', cantidad_base: 300, precio_regular: 2350, precio_oferta: null, marca: 'Fruver Makro' },
+  },
+  banano: {
+    olimpica: { presentacion: '5 unidades', cantidad_base: 5, precio_regular: 2550, precio_oferta: 2190, marca: 'Fruver Olímpica' },
+    makro: { presentacion: '5 unidades', cantidad_base: 5, precio_regular: 2490, precio_oferta: null, marca: 'Fruver Makro' },
+  },
+  limon: {
+    olimpica: { presentacion: '6 unidades', cantidad_base: 6, precio_regular: 2650, precio_oferta: 2250, marca: 'Fruver Olímpica' },
+    makro: { presentacion: '6 unidades', cantidad_base: 6, precio_regular: 2550, precio_oferta: null, marca: 'Fruver Makro' },
+  },
+  papaya: {
+    olimpica: { presentacion: '800 g (1/2 und)', cantidad_base: 800, precio_regular: 3590, precio_oferta: 3150, marca: 'Fruver Olímpica' },
+    makro: { presentacion: '800 g (1/2 und)', cantidad_base: 800, precio_regular: 3550, precio_oferta: null, marca: 'Fruver Makro' },
+  },
+  queso_campesino: {
+    olimpica: { presentacion: '250 g', cantidad_base: 250, precio_regular: 6150, precio_oferta: 5590, marca: 'Medalla de Oro' },
+    makro: { presentacion: '250 g', cantidad_base: 250, precio_regular: 5690, precio_oferta: null, marca: 'Aro' },
+  },
+  leche_entera: {
+    olimpica: { presentacion: '900 ml (bolsa)', cantidad_base: 900, precio_regular: 3690, precio_oferta: 3350, marca: 'Medalla de Oro' },
+    makro: { presentacion: '900 ml (bolsa)', cantidad_base: 900, precio_regular: 3450, precio_oferta: null, marca: 'Aro' },
+  },
+  yogur_natural: {
+    olimpica: { presentacion: '500 ml', cantidad_base: 500, precio_regular: 5190, precio_oferta: 4690, marca: 'Olímpica' },
+    makro: { presentacion: '500 ml', cantidad_base: 500, precio_regular: 4790, precio_oferta: null, marca: 'Aro' },
+  },
+  mantequilla: {
+    olimpica: { presentacion: '125 g', cantidad_base: 125, precio_regular: 4650, precio_oferta: 4190, marca: 'Colanta' },
+    makro: { presentacion: '125 g', cantidad_base: 125, precio_regular: 4290, precio_oferta: null, marca: 'Aro' },
+  },
+  aceite_vegetal: {
+    olimpica: { presentacion: '500 ml', cantidad_base: 500, precio_regular: 4290, precio_oferta: 3890, marca: 'Medalla de Oro' },
+    makro: { presentacion: '500 ml', cantidad_base: 500, precio_regular: 3950, precio_oferta: 3690, marca: 'Aro' },
+  },
+  sal: {
+    olimpica: { presentacion: '500 g', cantidad_base: 500, precio_regular: 1290, precio_oferta: null, marca: 'Refisal' },
+    makro: { presentacion: '500 g', cantidad_base: 500, precio_regular: 1150, precio_oferta: null, marca: 'Aro' },
+  },
+  panela: {
+    olimpica: { presentacion: '450 g (1 bloque)', cantidad_base: 450, precio_regular: 2850, precio_oferta: 2550, marca: 'Medalla de Oro' },
+    makro: { presentacion: '450 g (1 bloque)', cantidad_base: 450, precio_regular: 2690, precio_oferta: null, marca: 'Aro' },
+  },
+  salsa_tomate: {
+    olimpica: { presentacion: '200 g (doypack)', cantidad_base: 200, precio_regular: 2690, precio_oferta: 2350, marca: 'Medalla de Oro' },
+    makro: { presentacion: '200 g (doypack)', cantidad_base: 200, precio_regular: 2390, precio_oferta: null, marca: 'Aro' },
+  },
+};
+
+export const INGREDIENTS_DATASET: Ingredient[] = BASE_INGREDIENTS.map((item) => {
+  const regional = REGIONAL_STORE_FALLBACKS[item.id];
+  return {
+    ...item,
+    precios: {
+      ...item.precios,
+      olimpica: regional.olimpica,
+      makro: regional.makro,
+    },
+  };
+});
 
 export const INGREDIENTS_BY_ID: Record<string, Ingredient> = Object.fromEntries(
   INGREDIENTS_DATASET.map((item) => [item.id, item])

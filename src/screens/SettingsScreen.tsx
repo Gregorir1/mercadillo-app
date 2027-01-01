@@ -1,20 +1,28 @@
 import React, { useEffect, useState } from 'react';
 import {
+  AlertTriangle,
   ArrowRight,
   Check,
+  CheckCircle2,
   Minus,
   Plus,
   Refrigerator,
   RotateCcw,
+  Sparkles,
   Store,
   Users,
   Wallet,
   X,
 } from 'lucide-react';
-import { INGREDIENTS_DATASET, STORES, STORE_LIST } from '../data/ingredients';
+import { INGREDIENTS_DATASET, STORES } from '../data/ingredients';
 import { getSuggestedLeftoverIngredients } from '../engine/planner';
 import { BlockPlan, StoreId, UserSettings } from '../types/mercadillo';
-import { calcularPresupuestoBloque, formatCOP, getBlockDayRange } from '../utils/format';
+import {
+  calcularPresupuestoBloque,
+  evaluateWeeklyBudget,
+  formatCOP,
+  getBlockDayRange,
+} from '../utils/format';
 import { PWAInstallButton } from '../components/PWAInstallButton';
 
 interface SettingsScreenProps {
@@ -25,7 +33,15 @@ interface SettingsScreenProps {
   onResetAll: () => void;
 }
 
-const WEEKLY_PRESETS = [90000, 120000, 150000, 210000];
+const WEEKLY_PRESETS = [90000, 130000, 180000, 250000];
+const SETTINGS_STORE_ORDER: StoreId[] = [
+  'carulla',
+  'jumbo',
+  'olimpica',
+  'makro',
+  'exito',
+  'd1',
+];
 
 export const SettingsScreen: React.FC<SettingsScreenProps> = ({
   settings,
@@ -53,10 +69,11 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
   const parsedTypedBudget = Number(budgetText.replace(/\D/g, ''));
   const previewWeeklyBudget =
     budgetText.trim() !== '' && !Number.isNaN(parsedTypedBudget) && parsedTypedBudget >= 35000
-      ? Math.min(1500000, parsedTypedBudget)
+      ? Math.min(3000000, parsedTypedBudget)
       : settings.presupuestoSemanal;
 
   const blockBudget = calcularPresupuestoBloque(previewWeeklyBudget);
+  const budgetEval = evaluateWeeklyBudget(previewWeeklyBudget, settings.personas);
   const nextRange = getBlockDayRange(settings.bloqueActual + 1);
   const suggestedLeftovers = getSuggestedLeftoverIngredients(plan);
 
@@ -83,7 +100,7 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
   };
 
   const applyWeeklyBudget = (value: number) => {
-    const safe = Number.isNaN(value) ? 117000 : Math.max(35000, Math.min(1500000, value));
+    const safe = Number.isNaN(value) ? 130000 : Math.max(35000, Math.min(3000000, value));
     setBudgetText(String(safe));
     if (safe !== settings.presupuestoSemanal) {
       onUpdateSettings({ ...settings, presupuestoSemanal: safe }, true);
@@ -94,7 +111,7 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
     const digitsOnly = raw.replace(/\D/g, '').slice(0, 7);
     setBudgetText(digitsOnly);
     const num = Number(digitsOnly);
-    if (digitsOnly !== '' && num >= 35000 && num <= 1500000) {
+    if (digitsOnly !== '' && num >= 35000 && num <= 3000000) {
       onUpdateSettings({ ...settings, presupuestoSemanal: num }, true);
     }
   };
@@ -110,7 +127,7 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
   };
 
   const handlePersonas = (delta: number) => {
-    const next = Math.max(1, Math.min(6, settings.personas + delta));
+    const next = Math.max(1, Math.min(10, settings.personas + delta));
     if (next === settings.personas) return;
     onUpdateSettings({ ...settings, personas: next }, true);
   };
@@ -221,6 +238,36 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
               })}
             </div>
 
+            {/* Real-time Per-Person Validation Banner */}
+            <div
+              className={`rounded-[20px] p-3.5 space-y-1 transition-colors ${
+                budgetEval.tier === 'tight'
+                  ? 'bg-[#FFC764] text-[#141416]'
+                  : budgetEval.tier === 'balanced'
+                    ? 'bg-[#DCFCE7] text-[#14532D]'
+                    : 'bg-white/80 text-[#141416]'
+              }`}
+            >
+              <div className="flex items-center justify-between gap-2">
+                <span className="inline-flex items-center gap-1.5 text-xs font-extrabold">
+                  {budgetEval.tier === 'tight' ? (
+                    <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
+                  ) : budgetEval.tier === 'balanced' ? (
+                    <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+                  ) : (
+                    <Sparkles className="w-3.5 h-3.5 shrink-0" />
+                  )}
+                  {budgetEval.label}
+                </span>
+                <span className="text-[11px] font-extrabold tabular-nums opacity-85">
+                  {formatCOP(budgetEval.perPersonWeekly)} / pers. / sem
+                </span>
+              </div>
+              <p className="text-[11px] font-medium leading-relaxed opacity-90">
+                {budgetEval.message}
+              </p>
+            </div>
+
             {/* Automatic 3-Day Division Preview */}
             <div className="rounded-[20px] bg-white/50 px-4 py-3 flex items-center justify-between gap-2">
               <div>
@@ -270,7 +317,7 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
                 <button
                   type="button"
                   onClick={() => handlePersonas(1)}
-                  disabled={settings.personas >= 6}
+                  disabled={settings.personas >= 10}
                   aria-label="Aumentar personas"
                   className="w-11 h-11 rounded-full bg-[#141416] text-white disabled:opacity-35 flex items-center justify-center cursor-pointer"
                 >
@@ -315,8 +362,8 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
               Mercadillo compara precios solo en las tiendas que selecciones.
             </p>
 
-            <div className="grid grid-cols-2 gap-2.5">
-              {STORE_LIST.map((storeId) => {
+            <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
+              {SETTINGS_STORE_ORDER.map((storeId) => {
                 const active = settings.tiendasActivas.includes(storeId);
                 const meta = STORES[storeId];
                 return (
@@ -325,15 +372,15 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
                     type="button"
                     onClick={() => toggleStore(storeId)}
                     aria-pressed={active}
-                    className={`min-h-[52px] px-4 rounded-[20px] flex items-center justify-between gap-2 font-bold text-sm transition-all cursor-pointer ${
+                    className={`min-h-[50px] px-3.5 rounded-[20px] flex items-center justify-between gap-2 font-bold text-sm transition-all cursor-pointer ${
                       active
                         ? 'bg-[#141416] text-white'
                         : 'bg-white text-[#141416]/65 hover:text-[#141416]'
                     }`}
                   >
-                    <span>{meta.nombreCorto}</span>
+                    <span className="truncate">{meta.nombreCorto}</span>
                     <span
-                      className={`w-6 h-6 rounded-full flex items-center justify-center ${
+                      className={`w-6 h-6 rounded-full flex items-center justify-center shrink-0 ${
                         active ? 'bg-white text-[#141416]' : 'bg-[#F4F4F6]'
                       }`}
                     >

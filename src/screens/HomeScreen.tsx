@@ -125,12 +125,12 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                 </p>
               </div>
 
-              <div className="w-20 h-20 sm:w-24 sm:h-24 rounded-[22px] overflow-hidden bg-[#B5A6F8] shrink-0 -mr-1 -mt-1 shadow-xs ring-2 ring-white/35">
+              <div className="w-20 h-20 sm:w-24 sm:h-24 rounded-[22px] overflow-hidden bg-[#BDA9FC] shrink-0 -mr-1 -mt-1 shadow-xs ring-2 ring-white/40">
                 <img
                   src={APP_LOGO_URL}
                   alt="Mercadillo"
                   referrerPolicy="no-referrer"
-                  className="w-full h-full object-cover"
+                  className="w-full h-full object-cover object-center"
                 />
               </div>
             </div>

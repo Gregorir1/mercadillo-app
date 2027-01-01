@@ -1,4 +1,4 @@
-import { INGREDIENTS_DATASET } from '../data/ingredients';
+import { INGREDIENTS_DATASET, STORE_LIST } from '../data/ingredients';
 import { RECIPES_CATALOG } from '../data/recipes';
 import { generateSmartBlockPlan } from '../engine/planner';
 import {
@@ -175,8 +175,22 @@ export function mergeExternalPrices(
 
     const nextPrecios: Record<StoreId, StorePrice> = { ...localIng.precios };
 
-    (['d1', 'exito', 'jumbo', 'carulla'] as StoreId[]).forEach((storeId) => {
-      const extStore = ext.precios?.[storeId];
+    // Normalizar claves de tiendas externas (ej. "olímpica" -> "olimpica")
+    const normalizedExternalPrices: Partial<Record<StoreId, ExternalStorePriceRaw>> = {};
+    for (const [rawKey, val] of Object.entries(ext.precios)) {
+      if (!val) continue;
+      const cleanKey = rawKey
+        .trim()
+        .toLowerCase()
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '') as StoreId;
+      if (STORE_LIST.includes(cleanKey)) {
+        normalizedExternalPrices[cleanKey] = val;
+      }
+    }
+
+    STORE_LIST.forEach((storeId) => {
+      const extStore = normalizedExternalPrices[storeId];
       if (!extStore) return;
 
       const reg = Number(extStore.precio_regular);
